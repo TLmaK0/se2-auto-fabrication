@@ -45,7 +45,13 @@ public interface IConverterTarget
     /// <summary>Recipes this converter can run, keyed by a stable recipe id.</summary>
     IReadOnlyDictionary<string, Recipe> GetRecipes();
 
-    /// <summary>Queues a recipe; false when the converter refused (for example a full queue).</summary>
+    /// <summary>
+    /// How many more recipes the queue takes (in game: MaxQueueSize minus the entries already queued).
+    /// A recipe equal to the last queued one may still join it when this is 0.
+    /// </summary>
+    int FreeQueueSlots { get; }
+
+    /// <summary>Queues a recipe; false when the converter refused (in game 4.1.1.97 only a full queue).</summary>
     bool TryEnqueue(string recipeId, int runs);
 }
 
