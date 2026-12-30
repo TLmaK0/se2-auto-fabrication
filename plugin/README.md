@@ -73,14 +73,14 @@ them.
 Ctrl+F9 picks the blueprint in this order (`BlueprintPick` in Core), and the message says which:
 
 1. The placed, unfinished blueprint whose **ghost blocks** the player is aiming at
-   (`AimedProjectionReader.cs`), on the server session. Empty-handed, the aim providers do not report
-   ghost blocks (seen live: `InteractedEntity` null, and `CurrentInteraction.ProjectionTargetBlock`
-   names no projection), so the look ray (`CharacterApproximateToolOriginProviderComponent.WorldTransform`,
-   the origin the game's own raycast detector uses, 30 m long) is cast against each of the player's
-   projections: `AggregatedWorldBoundingBox.Intersect`, then `GridProjectionAABBComponent.TryGetBlockAt`
-   every 0.1 m (`ProjectionAim` in Core). The nearest ghost hit wins, unless the aimed real block is
-   nearer. With a welder out, an `InteractedEntity` carrying a `ProjectionSourceComponent` is used
-   directly. Aiming at a real grid never picks a projection, even with projections attached to it.
+   (`AimedProjectionReader.cs`), on the server session: the living character's
+   `InteractedEntityProviderServerComponent.InteractedEntity` when it carries a
+   `ProjectionSourceComponent` (seen live with a welder out). Otherwise, as a fallback in case the aim
+   provider does not report ghosts empty-handed (not verified), the look ray
+   (`CharacterApproximateToolOriginProviderComponent.WorldTransform`, the origin the game's own raycast
+   detector uses, 30 m long) is cast against each of the player's projections:
+   `AggregatedWorldBoundingBox.Intersect`, then `GridProjectionAABBComponent.TryGetBlockAt` every 0.1 m
+   (`ProjectionAim` in Core). The nearest ghost hit wins, unless the aimed real block is nearer. Aiming at a real grid never picks a projection, even with projections attached to it.
    Only the unbuilt blocks are fabricated: the full cost (`CubeBlockDefinition.Items`) of every block
    still in the projection (the children of its root grid builders). Half-welded blocks already on the
    parent grid are **not** counted: nothing public tells which of them came from this projection. The

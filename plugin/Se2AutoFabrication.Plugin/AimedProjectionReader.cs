@@ -62,11 +62,12 @@ internal static class AimedProjectionReader
     {
         // VERIFIED-SIGNATURE (game 4.1.1.97): InteractedEntityProviderServerComponent.InteractedEntity (Entity)
         //   and InteractionPoint (Vector3D?).
-        // Read from the game assemblies: the welder (IntegrityToolComponent) takes InteractedEntity and
-        //   tries TryGet<ProjectionSourceComponent>() on it, so with a welder out it can be the projection.
-        // Seen live, empty-handed and aiming at ghost blocks: InteractedEntity null on the server and on
-        //   the client, and CurrentInteraction.ProjectionTargetBlock names no projection. So the look ray
-        //   is cast against the projections below instead.
+        // Seen live (living character, welder out, aiming at ghost blocks): InteractedEntity is the
+        //   projection entity (RootedProjection_ServerComposition), so it is used first.
+        //   CurrentInteraction.ProjectionTargetBlock is a ChildRef that names no projection.
+        // UNVERIFIED (live): empty-handed. An earlier null reading came from a character entity that was
+        //   not checked for IsAlive, so it may have been a dead body. Since the aim provider may not report
+        //   ghosts without a tool, the look ray below is cast against the projections as a fallback.
         var provider = character.TryGet<InteractedEntityProviderServerComponent>();
         var interacted = provider?.InteractedEntity;
 
@@ -74,15 +75,14 @@ internal static class AimedProjectionReader
         //   WorldTransform CharacterApproximateToolOriginProviderComponent.WorldTransform (IToolOriginProvider,
         //   the origin the game's RaycastEntityDetectorComponent casts its look ray from);
         //   WorldTransform.Position (Vector3D), WorldTransform.Orientation (Quaternion), Vector3 Quaternion.GetForward().
-        // Seen live: the player's server character has it, and the ray from its position along GetForward()
-        //   hit a ghost block of the projection the owner was aiming at, 5.3 m away.
+        // Seen live: the living player character has it, and the ray from its position along GetForward()
+        //   hit a ghost block 1.8 m away, of the same projection InteractedEntity named.
         var origin = character.Components.OfType<CharacterApproximateToolOriginProviderComponent>().FirstOrDefault();
         if (origin is null) return null;
         var transform = origin.WorldTransform;
         var from = transform.Position;
         var forward = new Vector3D(transform.Orientation.GetForward());
-        // UNVERIFIED (live): with a welder out, InteractedEntity is the projection (read from the game
-        //   assemblies only); its InteractionPoint, else the player's position, is the aimed point.
+        // The aimed point: InteractionPoint, else the player's position.
         if (interacted?.TryGet<ProjectionSourceComponent>() is { } direct)
             return (direct, provider!.InteractionPoint ?? from);
 
@@ -93,8 +93,8 @@ internal static class AimedProjectionReader
         //   bool BoundingBoxD.Intersect(in LineD, out double tmin, out double tmax) (distances along the line,
         //   clipped to it); ChildRef? GridProjectionAABBComponent.TryGetBlockAt(Vector3D) (the projection's
         //   unbuilt block at that world point, over every projected grid).
-        // Seen live: every projection has an OwnershipComponent owned by the player who placed it; the
-        //   ray met the aimed projection's box at 2.6 to 14.8 m and TryGetBlockAt returned a block at 5.3 m.
+        // Seen live: every projection has an OwnershipComponent owned by the player who placed it, and
+        //   TryGetBlockAt along the ray returned a ghost block of the aimed projection.
         var hits = new List<(GridProjectionAABBComponent Projection, double Distance)>();
         foreach (var projection in projections.Projections)
         {
