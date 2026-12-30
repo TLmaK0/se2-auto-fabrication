@@ -8,9 +8,26 @@ public class BlueprintPickTests
     // Blueprints are plain strings here; in game they are the plugin's blueprint candidates.
 
     [Fact]
+    public void Aimed_projection_wins_over_held_last_held_and_selected()
+    {
+        var pick = BlueprintPick.Choose("Ghost", "Grid", "Mini", BlueprintScreen.Selected("Rover"));
+
+        Assert.Equal(BlueprintOrigin.Aimed, pick.Origin);
+        Assert.Equal("Ghost", pick.Blueprint);
+    }
+
+    [Fact]
+    public void Aimed_label_says_it_is_the_projection_aimed_at()
+    {
+        var pick = BlueprintPick.Choose("Ghost", null, null, BlueprintScreen.NotOpen<string>());
+
+        Assert.Equal("'Ghost' (projection you are aiming at)", pick.Describe("Ghost"));
+    }
+
+    [Fact]
     public void Held_blueprint_wins_over_the_last_held_and_the_selected_one()
     {
-        var pick = BlueprintPick.Choose("Grid", "Mini", BlueprintScreen.Selected("Rover"));
+        var pick = BlueprintPick.Choose(null, "Grid", "Mini", BlueprintScreen.Selected("Rover"));
 
         Assert.Equal(BlueprintOrigin.Held, pick.Origin);
         Assert.Equal("Grid", pick.Blueprint);
@@ -19,7 +36,7 @@ public class BlueprintPickTests
     [Fact]
     public void Held_blueprint_wins_when_the_blueprint_screen_is_not_open()
     {
-        var pick = BlueprintPick.Choose("Grid", null, BlueprintScreen.NotOpen<string>());
+        var pick = BlueprintPick.Choose(null, "Grid", null, BlueprintScreen.NotOpen<string>());
 
         Assert.Equal(BlueprintOrigin.Held, pick.Origin);
         Assert.Equal("Grid", pick.Blueprint);
@@ -28,7 +45,7 @@ public class BlueprintPickTests
     [Fact]
     public void Held_label_says_it_is_held_for_placement()
     {
-        var pick = BlueprintPick.Choose("Grid", null, BlueprintScreen.NotOpen<string>());
+        var pick = BlueprintPick.Choose(null, "Grid", null, BlueprintScreen.NotOpen<string>());
 
         Assert.Equal("'Grid' (held for placement)", pick.Describe("Grid"));
     }
@@ -36,7 +53,7 @@ public class BlueprintPickTests
     [Fact]
     public void Last_held_wins_over_the_selected_one_when_nothing_is_held()
     {
-        var pick = BlueprintPick.Choose(null, "Mini", BlueprintScreen.Selected("Rover"));
+        var pick = BlueprintPick.Choose(null, null, "Mini", BlueprintScreen.Selected("Rover"));
 
         Assert.Equal(BlueprintOrigin.LastHeld, pick.Origin);
         Assert.Equal("Mini", pick.Blueprint);
@@ -45,7 +62,7 @@ public class BlueprintPickTests
     [Fact]
     public void Last_held_is_used_when_nothing_is_held_and_the_screen_is_not_open()
     {
-        var pick = BlueprintPick.Choose(null, "Mini", BlueprintScreen.NotOpen<string>());
+        var pick = BlueprintPick.Choose(null, null, "Mini", BlueprintScreen.NotOpen<string>());
 
         Assert.Equal(BlueprintOrigin.LastHeld, pick.Origin);
         Assert.Equal("Mini", pick.Blueprint);
@@ -54,7 +71,7 @@ public class BlueprintPickTests
     [Fact]
     public void Last_held_label_says_it_was_the_last_one_held_for_placement()
     {
-        var pick = BlueprintPick.Choose(null, "Mini", BlueprintScreen.NotOpen<string>());
+        var pick = BlueprintPick.Choose(null, null, "Mini", BlueprintScreen.NotOpen<string>());
 
         Assert.Equal("'Mini' (last placed)", pick.Describe("Mini"));
     }
@@ -62,7 +79,7 @@ public class BlueprintPickTests
     [Fact]
     public void Selected_blueprint_is_used_when_nothing_is_or_was_held()
     {
-        var pick = BlueprintPick.Choose(null, null, BlueprintScreen.Selected("Rover"));
+        var pick = BlueprintPick.Choose(null, null, null, BlueprintScreen.Selected("Rover"));
 
         Assert.Equal(BlueprintOrigin.Selected, pick.Origin);
         Assert.Equal("Rover", pick.Blueprint);
@@ -71,7 +88,7 @@ public class BlueprintPickTests
     [Fact]
     public void Selected_label_says_it_was_selected()
     {
-        var pick = BlueprintPick.Choose(null, null, BlueprintScreen.Selected("Rover"));
+        var pick = BlueprintPick.Choose(null, null, null, BlueprintScreen.Selected("Rover"));
 
         Assert.Equal("'Rover' (selected in the blueprint screen)", pick.Describe("Rover"));
     }
@@ -85,10 +102,10 @@ public class BlueprintPickTests
             ? BlueprintScreen.NotOpen<string>()
             : BlueprintScreen.NothingSelected<string>();
 
-        var pick = BlueprintPick.Choose(null, null, screen);
+        var pick = BlueprintPick.Choose(null, null, null, screen);
 
         Assert.Equal(BlueprintOrigin.None, pick.Origin);
         Assert.Null(pick.Blueprint);
-        Assert.Equal("Hold or place a blueprint first (or select one in the terminal); nothing queued.", pick.Describe(""));
+        Assert.Equal("Aim at a projection, or hold or place a blueprint first (or select one in the terminal); nothing queued.", pick.Describe(""));
     }
 }

@@ -6,6 +6,7 @@ using Keen.VRage.Core.Game.Components;
 using Keen.VRage.Core.Game.Systems;
 using Keen.VRage.DCS.ObjectBuilders;
 using Keen.VRage.Library.Utils;
+using Se2AutoFabrication.Core;
 
 namespace Se2AutoFabrication.Plugin;
 
@@ -13,12 +14,18 @@ namespace Se2AutoFabrication.Plugin;
 // GameAdapter.cs. The block walk mirrors a headless probe that read a real blueprint with the
 // game's serializer (81 blocks, matching its metadata); the in-game path has not been run.
 
-/// <summary>A blueprint already read into block counts. Game-free.</summary>
-public sealed class LoadedBlueprint(string name, IReadOnlyDictionary<string, int> counts) : IBlueprintSource
+/// <summary>
+/// A blueprint already read into block counts. Game-free. A placed blueprint also carries its
+/// unfinished blocks (see <see cref="IBlueprintSource.Unfinished"/>), and its counts are the unbuilt blocks only.
+/// </summary>
+public sealed class LoadedBlueprint(
+    string name, IReadOnlyDictionary<string, int> counts, IReadOnlyList<UnfinishedBlock>? unfinished = null) : IBlueprintSource
 {
     public string Name => name;
 
     public IReadOnlyDictionary<string, int>? CountBlocks() => counts;
+
+    public IReadOnlyList<UnfinishedBlock>? Unfinished() => unfinished;
 }
 
 internal static class GameBlueprints

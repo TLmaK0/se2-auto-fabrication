@@ -6,6 +6,7 @@ using Keen.Game2.Simulation.GameSystems.Blueprints;
 using Keen.Game2.Simulation.GameSystems.Toolbars;
 using Keen.VRage.Core.Game.Components;
 using Keen.VRage.Core.Game.Systems;
+using Se2AutoFabrication.Core;
 
 namespace Se2AutoFabrication.Plugin;
 
@@ -26,6 +27,13 @@ internal abstract class BlueprintCandidate
 
     /// <summary>A held grid with no saved blueprint behind it (a copied grid), its blocks already counted.</summary>
     public static BlueprintCandidate Counted(string name, IReadOnlyDictionary<string, int> counts) => new CountedCandidate(name, counts);
+
+    /// <summary>
+    /// A placed blueprint, already read: its unbuilt block counts and its unfinished blocks, so only
+    /// what it still lacks is fabricated.
+    /// </summary>
+    public static BlueprintCandidate Placed(string name, IReadOnlyDictionary<string, int> unbuilt, IReadOnlyList<UnfinishedBlock> unfinished) =>
+        new PlacedCandidate(name, unbuilt, unfinished);
 
     private sealed class Stored(Blueprint blueprint) : BlueprintCandidate
     {
@@ -55,6 +63,16 @@ internal abstract class BlueprintCandidate
         {
             var label = describe(name);
             return Task.FromResult<(string, LoadedBlueprint?)>((label, new LoadedBlueprint(label, counts)));
+        }
+    }
+
+    private sealed class PlacedCandidate(string name, IReadOnlyDictionary<string, int> unbuilt, IReadOnlyList<UnfinishedBlock> unfinished)
+        : BlueprintCandidate
+    {
+        public override Task<(string, LoadedBlueprint?)> LoadAsync(IBlueprints blueprints, Func<string, string> describe)
+        {
+            var label = describe(name);
+            return Task.FromResult<(string, LoadedBlueprint?)>((label, new LoadedBlueprint(label, unbuilt, unfinished)));
         }
     }
 }

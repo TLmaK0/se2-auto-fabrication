@@ -15,7 +15,9 @@ namespace Se2AutoFabrication.Plugin;
 // (ControlHintsViewModel / InputCompositionDialogViewModel subscribe to
 // InputDeviceManager.OnBeforeProcessInput). No method patching. On a rising edge it reads the
 // blueprint to fabricate (client blueprint system), then runs the service on the engine update
-// queue against the server session. The blueprint is, in order: the one held for placement (the
+// queue against the server session. The blueprint is, in order: the placed, unfinished blueprint the
+// player aims at (a projection, or a real grid with one attached; only what it still lacks is
+// fabricated, see AimedProjectionReader), the one held for placement (the
 // grid pasting tool), the last one held for placement this session (after placing a blueprint the
 // tool holds nothing, so this is the one just placed), the one selected in the open blueprint screen
 // (F10). Otherwise nothing is queued. The last held one is remembered by sampling the tool a few
@@ -96,14 +98,30 @@ internal static class Hotkey
                 return;
             }
             // Read on the engine thread, before any await, while the tool and the screen are as the player left them.
+            var aimed = ReadAimed(client);
             var held = HeldBlueprintReader.Read(client);
-            var pick = BlueprintPick.Choose(held, LastHeld.For(client), BlueprintScreenReader.Read());
+            var pick = BlueprintPick.Choose(aimed, held, LastHeld.For(client), BlueprintScreenReader.Read());
             _ = StartAsync(client, ui, pick);
         }
         catch (Exception e)
         {
             Interlocked.Exchange(ref _busy, 0);
             Log.Default.WriteLine(LogSeverity.Error, $"[{Plugin.Name}] hotkey start failed: {e}");
+        }
+    }
+
+    /// <summary>The placed blueprint aimed at, or null; a failure is logged and the other sources still apply.</summary>
+    private static BlueprintCandidate? ReadAimed(Session client)
+    {
+        try
+        {
+            var server = GameSessions.FindServer();
+            return server is null ? null : AimedProjectionReader.Read(client, server);
+        }
+        catch (Exception e)
+        {
+            Log.Default.WriteLine(LogSeverity.Error, $"[{Plugin.Name}] aimed projection read failed: {e}");
+            return null;
         }
     }
 

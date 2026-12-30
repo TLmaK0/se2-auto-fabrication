@@ -32,6 +32,12 @@ public static class BlueprintScreen
 /// <summary>Where the blueprint to fabricate came from.</summary>
 public enum BlueprintOrigin
 {
+    /// <summary>
+    /// The placed, unfinished blueprint the player is aiming at: a projection, or a partly built grid
+    /// with a projection attached. Only what it still lacks is fabricated.
+    /// </summary>
+    Aimed,
+
     /// <summary>The blueprint the player is holding for placement (the grid pasting tool).</summary>
     Held,
 
@@ -44,7 +50,7 @@ public enum BlueprintOrigin
     /// <summary>The blueprint the player selected in the blueprint screen.</summary>
     Selected,
 
-    /// <summary>Nothing is or was held for placement, and nothing is selected in the blueprint screen.</summary>
+    /// <summary>Nothing is aimed at, is or was held for placement, or is selected in the blueprint screen.</summary>
     None,
 }
 
@@ -59,24 +65,29 @@ public sealed record BlueprintPick<TBlueprint>(BlueprintOrigin Origin, Blueprint
     /// </summary>
     public string Describe(string name) => Origin switch
     {
+        BlueprintOrigin.Aimed => $"'{name}' (projection you are aiming at)",
         BlueprintOrigin.Held => $"'{name}' (held for placement)",
         BlueprintOrigin.LastHeld => $"'{name}' (last placed)",
         BlueprintOrigin.Selected => $"'{name}' (selected in the blueprint screen)",
-        _ => "Hold or place a blueprint first (or select one in the terminal); nothing queued.",
+        _ => "Aim at a projection, or hold or place a blueprint first (or select one in the terminal); nothing queued.",
     };
 }
 
-/// <summary>Which blueprint Ctrl+F9 fabricates: held, else last held, else selected, else none. Game-independent.</summary>
+/// <summary>Which blueprint Ctrl+F9 fabricates: aimed, else held, else last held, else selected, else none. Game-independent.</summary>
 public static class BlueprintPick
 {
     /// <summary>
-    /// In order: the blueprint <paramref name="held"/> for placement now (null when the player holds
+    /// In order: the placed blueprint the player is aiming at, <paramref name="aimed"/> (null when none);
+    /// the blueprint <paramref name="held"/> for placement now (null when the player holds
     /// none); the one <paramref name="lastHeld"/> for placement earlier this session (null when none
     /// was); the one selected in the blueprint screen. Otherwise nothing: there is no guess.
     /// </summary>
-    public static BlueprintPick<T> Choose<T>(T? held, T? lastHeld, BlueprintScreen<T> screen)
+    public static BlueprintPick<T> Choose<T>(T? aimed, T? held, T? lastHeld, BlueprintScreen<T> screen)
         where T : class
     {
+        if (aimed is not null)
+            return new BlueprintPick<T>(BlueprintOrigin.Aimed, screen.State, aimed);
+
         if (held is not null)
             return new BlueprintPick<T>(BlueprintOrigin.Held, screen.State, held);
 

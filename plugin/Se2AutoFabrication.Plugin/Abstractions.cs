@@ -15,8 +15,15 @@ public interface IBlueprintSource
     /// <summary>Shown to the player, for example the blueprint's file or display name.</summary>
     string Name { get; }
 
-    /// <summary>Block id to how many of that block the blueprint has; null when none is loaded.</summary>
+    /// <summary>Block id to how many of that block the blueprint has; null when none is loaded.
+    /// For a placed blueprint, only the blocks still unbuilt (projected).</summary>
     IReadOnlyDictionary<string, int>? CountBlocks();
+
+    /// <summary>
+    /// A placed blueprint's blocks that exist but are not finished; null for a saved blueprint, which
+    /// is fabricated whole. When not null, only what the placed blueprint still lacks is fabricated.
+    /// </summary>
+    IReadOnlyList<UnfinishedBlock>? Unfinished() => null;
 }
 
 /// <summary>Block costs, from the game's definitions.</summary>

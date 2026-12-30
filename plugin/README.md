@@ -72,23 +72,33 @@ them.
 
 Ctrl+F9 picks the blueprint in this order (`BlueprintPick` in Core), and the message says which:
 
-1. The one **held for placement** in the grid pasting tool (`HeldBlueprintReader.cs`):
+1. The placed, unfinished blueprint the player is **aiming at** (`AimedProjectionReader.cs`), on the
+   server session: the character's `InteractedEntityProviderServerComponent.InteractedEntity`. When it
+   carries a `ProjectionSourceComponent` (a ghost block), that projection and the grid it is attached
+   to (`GridProjectionsSessionComponent.TryGetParentGrid`); when it is a real grid, or a block of one,
+   with projections attached (`AllProjections`), those projections and that grid. Only what is still
+   missing is fabricated (`RemainingWork` in Core): the full cost (`CubeBlockDefinition.Items`) of
+   every block still in a projection (the children of its root grid builders), plus, for every block
+   of the grid below full `EffectiveBuildProgress`, `GetItemsForProgress(progress, 1)` minus
+   `CountPrepaidItem`, as the game's welder computes it. The message starts with
+   `'Name' (projection you are aiming at): N components still missing`.
+2. The one **held for placement** in the grid pasting tool (`HeldBlueprintReader.cs`):
    `ClientPlayersSessionComponent.TryGetActiveToolbarHandler()`, the `GridPastingToolbarHandlerComponent`
    on its entity, its `Tool`, that tool's `GridPastingToolComponent.ActivePrefab.PrefabOrigin`. A
    `Blueprint` origin (placed from the blueprint screen) or a `BlueprintToolbarTile` origin (its
    `BlueprintId`, through `IBlueprints.TryLoadAsync`) is loaded like any other blueprint; a copied grid
    has no blueprint behind it, so the held bundle's blocks are counted directly.
-2. The **last one held for placement this session** (`LastHeld` in Core): after a blueprint is placed
+3. The **last one held for placement this session** (`LastHeld` in Core): after a blueprint is placed
    the tool holds nothing, so this is the one just placed. `Hotkey.cs` samples the tool at most four
    times a second (`SampleThrottle`) from the same `InputDeviceManager.OnBeforeProcessInput` event,
    on the engine update queue, and keeps only the `Blueprint` or the tile's `BlueprintId`, never the
    bundle. A held copied grid is not remembered. A sample from another client session, or with none
    (world unloaded), forgets it.
-3. The one **selected in the open blueprint screen** (`BlueprintScreenReader.cs`).
+4. The one **selected in the open blueprint screen** (`BlueprintScreenReader.cs`).
 
-Otherwise nothing is queued, and the message asks to hold or place a blueprint first.
+Otherwise nothing is queued, and the message asks to aim at a projection, or hold or place a blueprint first.
 
-It is then read through the game's own blueprint system (`Blueprint.TryLoadGridAsync`, with the
+A saved blueprint is then read through the game's own blueprint system (`Blueprint.TryLoadGridAsync`, with the
 blueprint system component as the task lifetime, as the game itself does).
 Blocks are the children of each root grid's `HierarchyComponentObjectBuilder` that carry a
 `CubeBlockObjectBuilder`, keyed by their `EntityCompositeDefinition` Guid. A headless probe that
@@ -100,6 +110,7 @@ metadata), and the in-game path has since run (see the top of this file). Anythi
 
 - `Abstractions.cs`, `FabricationService.cs`: game-free. Logic lives in `Se2AutoFabrication.Core`.
 - `GameBlueprints.cs`: finds the blueprint service, loads a blueprint and counts its blocks.
+- `AimedProjectionReader.cs`: the placed blueprint aimed at and what it still lacks.
 - `HeldBlueprintReader.cs`, `BlueprintScreenReader.cs`: the blueprint held for placement, and the one selected in the blueprint screen.
 - `GameAdapter.cs`: the game calls (sessions, block costs, item types and names, recipes, enqueue, the player's grids and their converters).
 - `Hotkey.cs`: watches Ctrl+F9 through the game's public `InputDeviceManager.OnBeforeProcessInput`
