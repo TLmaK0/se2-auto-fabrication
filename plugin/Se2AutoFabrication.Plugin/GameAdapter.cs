@@ -113,13 +113,39 @@ internal sealed class GameBlockCatalog : IBlockCatalog
     internal static int Units(FixedPoint amount) => FixedPoint.Ceiling(amount).ToIntSafe();
 }
 
-/// <summary>One converter block (assembler) on the server session.</summary>
-internal sealed class GameAssembler(ItemConverterComponent converter) : IAssemblerTarget
+/// <summary>Item facts from the game's ItemDefinitions.</summary>
+internal sealed class GameItemCatalog : IItemCatalog
+{
+    // VERIFIED-SIGNATURE (game 4.1.1.97): ItemDefinition.Type (ItemTypes), enum ItemTypes { Ore, Material,
+    //   Component, Item, Consumable, ... }.
+    // Seen in game 4.1.1.97 through the dev bridge: every Smelter250 and Refinery750 recipe consumes only
+    //   Ore items, every Assembler500 and Fabricator1000 recipe only Component items. All four use the
+    //   same ItemConverterComponent, ItemConverterDefinition and recipe category, so recipe inputs are
+    //   the only public, data-driven way to tell an assembler from a smelter.
+    public bool IsRawMaterial(string itemId) => Find(itemId)?.Type == ItemTypes.Ore;
+
+    // VERIFIED-SIGNATURE (game 4.1.1.97): ItemDefinition.DisplayName (LocKey), string LocKey.EvaluateText(
+    //   Func<string, string> filter = null). Seen in game: "Steel Plate" for ItemSteelPlate.
+    public string DisplayName(string itemId)
+    {
+        var name = Find(itemId)?.DisplayName.EvaluateText();
+        return string.IsNullOrWhiteSpace(name) ? itemId : name;
+    }
+
+    private static ItemDefinition? Find(string itemId) =>
+        Guid.TryParse(itemId, out var guid)
+        && Singleton<DefinitionManager>.Instance.TryGetDefinition<ItemDefinition>(guid, out var item)
+            ? item
+            : null;
+}
+
+/// <summary>One converter block (assembler, smelter, refinery...) on the server session.</summary>
+internal sealed class GameConverter(ItemConverterComponent converter) : IConverterTarget
 {
     private Dictionary<string, ItemRecipeDefinition>? _definitions;
 
     // VERIFIED-SIGNATURE (game 4.1.1.97): Component.Entity (Entity), Entity.DebugName (string).
-    public string Name => converter.Entity?.DebugName ?? "assembler";
+    public string Name => converter.Entity?.DebugName ?? "converter";
 
     /// <summary>Recipe id (recipe definition Guid) to the game's recipe.</summary>
     internal IReadOnlyDictionary<string, ItemRecipeDefinition> Definitions => _definitions ??= ReadDefinitions();
@@ -179,12 +205,13 @@ internal sealed class GameAssembler(ItemConverterComponent converter) : IAssembl
 }
 
 /// <summary>
-/// Picks, among every converter on every grid of the server session, the one whose recipes make the
-/// most of the needed items. MVP heuristic: the aimed-at or selected block is not used yet.
+/// Every converter on every grid of the server session. Which one gets which item is Core's
+/// <see cref="ConverterChoice"/>. MVP: the aimed-at or selected block, and the player's own grid, are
+/// not used yet.
 /// </summary>
-internal sealed class GameAssemblerLocator(Session server) : IAssemblerLocator
+internal sealed class GameConverterLocator(Session server) : IConverterLocator
 {
-    public IAssemblerTarget? Find(IReadOnlyCollection<string> neededItems)
+    public IReadOnlyList<IConverterTarget> FindAll()
     {
         // VERIFIED-SIGNATURE (game 4.1.1.97): Session.Scene, Scene.IsCurrentThreadDCS().
         // UNVERIFIED: GetEntitiesOfType asserts off a DCS-synchronised thread (Keen's api-cookbook.md),
@@ -192,12 +219,10 @@ internal sealed class GameAssemblerLocator(Session server) : IAssemblerLocator
         if (!server.Scene.IsCurrentThreadDCS())
         {
             Log.Default.WriteLine(LogSeverity.Warning, $"[{Plugin.Name}] not on a DCS thread; skipped.");
-            return null;
+            return [];
         }
 
-        var needed = neededItems.ToHashSet();
-        GameAssembler? best = null;
-        var bestScore = 0;
+        var found = new List<IConverterTarget>();
         // VERIFIED-SIGNATURE (game 4.1.1.97): IEnumerable<Entity> Session.GetEntitiesOfType<T : Component>();
         //   CubeGridComponent.VisitAllBlocksWithComponent<T : Component>(Action<T> visitor, bool includeSubgrids).
         // UNVERIFIED: GetEntitiesOfType<CubeGridComponent> lists every grid, subgrids included, so
@@ -206,23 +231,9 @@ internal sealed class GameAssemblerLocator(Session server) : IAssemblerLocator
         {
             var grid = gridEntity?.TryGet<CubeGridComponent>();
             if (grid is null) continue;
-            grid.VisitAllBlocksWithComponent<ItemConverterComponent>(converter =>
-            {
-                var candidate = new GameAssembler(converter);
-                var score = candidate.Definitions.Values
-                    .SelectMany(r => r.Outputs)
-                    .Select(o => GameBlockCatalog.ItemId(o.Item))
-                    .Where(needed.Contains)
-                    .Distinct()
-                    .Count();
-                if (score > bestScore)
-                {
-                    best = candidate;
-                    bestScore = score;
-                }
-            }, false);
+            grid.VisitAllBlocksWithComponent<ItemConverterComponent>(c => found.Add(new GameConverter(c)), false);
         }
-        return best;
+        return found;
     }
 }
 

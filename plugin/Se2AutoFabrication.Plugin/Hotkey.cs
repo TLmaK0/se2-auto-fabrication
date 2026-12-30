@@ -120,7 +120,7 @@ internal static class Hotkey
                 return;
             }
 
-            new FabricationService(blueprint, new GameBlockCatalog(), new GameAssemblerLocator(server), notifier).Run();
+            new FabricationService(blueprint, new GameBlockCatalog(), new GameItemCatalog(), new GameConverterLocator(server), notifier).Run();
         }
         catch (Exception e)
         {

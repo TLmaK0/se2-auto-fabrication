@@ -5,11 +5,12 @@ namespace Se2AutoFabrication.Plugin;
 /// <summary>Outcome of one run; <c>Message</c> is what the player is shown.</summary>
 public sealed record FabricationResult(
     string Message,
-    TopLevelPlan? Plan,
+    ConverterAssignment? Assignment,
     IReadOnlyList<string> Refused);
 
 /// <summary>
-/// Blueprint to component totals to assembler queue. Game-free.
+/// Blueprint to component totals to converter queues. Game-free.
+/// Each component goes to a converter that can make it, assemblers first (<see cref="ConverterChoice"/>).
 /// Only the components the blueprint needs are queued (<see cref="RecipeExpander.TopLevel"/>): an SE2
 /// converter requests the intermediates of its queued recipes from connected converters itself
 /// (ItemConverterComponent.UpdateChildRequests), so queuing them here would double them.
@@ -17,7 +18,8 @@ public sealed record FabricationResult(
 public sealed class FabricationService(
     IBlueprintSource blueprint,
     IBlockCatalog catalog,
-    IAssemblerLocator locator,
+    IItemCatalog items,
+    IConverterLocator locator,
     INotifier notifier)
 {
     public FabricationResult Run()
@@ -38,37 +40,54 @@ public sealed class FabricationService(
             return Done($"Cannot read blueprint {blueprint.Name}: {e.Message}", null, []);
         }
 
-        var assembler = locator.Find(totals.Keys);
-        if (assembler is null)
-            return Done("No assembler found.", null, []);
+        var converters = locator.FindAll();
+        if (converters.Count == 0)
+            return Done("No production block found.", null, []);
 
-        TopLevelPlan plan;
+        var recipes = converters.Select(c => c.GetRecipes()).ToList();
+        var assignment = ConverterChoice.Assign(totals, recipes, items.IsRawMaterial);
+
+        var plans = new List<(IConverterTarget Converter, TopLevelPlan Plan)>();
         try
         {
-            plan = RecipeExpander.TopLevel(totals, assembler.GetRecipes());
+            for (var i = 0; i < converters.Count; i++)
+                if (assignment.ItemsPerConverter[i].Count > 0)
+                    plans.Add((converters[i], RecipeExpander.TopLevel(assignment.ItemsPerConverter[i], recipes[i])));
         }
         catch (InvalidOperationException e)
         {
-            return Done($"Cannot build a plan: {e.Message}", null, []);
+            return Done($"Cannot build a plan: {e.Message}", assignment, []);
         }
 
         var refused = new List<string>();
-        var queued = 0;
-        foreach (var run in plan.Runs.Where(r => r.Runs > 0))
+        var queued = new List<string>();
+        var total = 0;
+        foreach (var (converter, plan) in plans)
         {
-            if (assembler.TryEnqueue(run.RecipeId, run.Runs)) queued++;
-            else refused.Add(run.RecipeId);
+            var count = 0;
+            foreach (var run in plan.Runs.Where(r => r.Runs > 0))
+            {
+                if (converter.TryEnqueue(run.RecipeId, run.Runs)) count++;
+                else refused.Add(run.RecipeId);
+            }
+            if (count > 0) queued.Add($"{count} on {converter.Name}");
+            total += count;
         }
 
-        var message = $"Queued {queued} recipe(s) for {blueprint.Name} on {assembler.Name}."
+        var unmakeable = assignment.Unmakeable
+            .Select(kv => $"{items.DisplayName(kv.Key)} x{kv.Value}")
+            .OrderBy(s => s, StringComparer.Ordinal)
+            .ToList();
+        var message = $"Queued {total} recipe(s) for {blueprint.Name}"
+            + (queued.Count > 0 ? $": {string.Join(", ", queued)}." : ".")
             + (refused.Count > 0 ? $" Refused: {string.Join(", ", refused)}." : "")
-            + (plan.Unproducible.Count > 0 ? $" {plan.Unproducible.Count} component(s) this assembler cannot make." : "");
-        return Done(message, plan, refused);
+            + (unmakeable.Count > 0 ? $" No production block can make: {string.Join(", ", unmakeable)}." : "");
+        return Done(message, assignment, refused);
     }
 
-    private FabricationResult Done(string message, TopLevelPlan? plan, IReadOnlyList<string> refused)
+    private FabricationResult Done(string message, ConverterAssignment? assignment, IReadOnlyList<string> refused)
     {
         notifier.Info(message);
-        return new FabricationResult(message, plan, refused);
+        return new FabricationResult(message, assignment, refused);
     }
 }
