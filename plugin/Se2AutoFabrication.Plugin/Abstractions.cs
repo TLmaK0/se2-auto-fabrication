@@ -5,19 +5,17 @@ namespace Se2AutoFabrication.Plugin;
 // Game-free seams. Everything behind these interfaces is a game call (see GameAdapter.cs) or a file
 // reader; everything in front of them is Core logic, so it can be tested without the game.
 //
-// Ids: a block id is the CubeBlockDefinition Guid and an item id is the ItemDefinition Guid, both
+// Ids: a block id is the block's EntityCompositeDefinition Guid (what a blueprint stores; a
+// CubeBlockDefinition Guid is also accepted) and an item id is the ItemDefinition Guid, both
 // formatted with Guid.ToString() ("D" format). Every implementation must use the same ids.
 
-/// <summary>
-/// The blueprint to fabricate. SEAM for the blueprint reader (reading .vrb files is implemented
-/// separately); until it lands, <see cref="NoBlueprintSource"/> is used.
-/// </summary>
+/// <summary>The blueprint to fabricate. In game: <c>LoadedBlueprint</c>, read by <c>GameBlueprints</c>.</summary>
 public interface IBlueprintSource
 {
     /// <summary>Shown to the player, for example the blueprint's file or display name.</summary>
     string Name { get; }
 
-    /// <summary>Block id (CubeBlockDefinition Guid) to how many of that block the blueprint has; null when none is loaded.</summary>
+    /// <summary>Block id to how many of that block the blueprint has; null when none is loaded.</summary>
     IReadOnlyDictionary<string, int>? CountBlocks();
 }
 
@@ -52,12 +50,4 @@ public interface IAssemblerLocator
 public interface INotifier
 {
     void Info(string message);
-}
-
-/// <summary>Placeholder until the blueprint reader is plugged in: never has a blueprint.</summary>
-public sealed class NoBlueprintSource : IBlueprintSource
-{
-    public string Name => "(none)";
-
-    public IReadOnlyDictionary<string, int>? CountBlocks() => null;
 }

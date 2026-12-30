@@ -33,7 +33,7 @@ SpaceEngineers2.exe "-plugins:<full path>\Se2AutoFabrication.dll"
 
 ## What it does (MVP)
 
-Blueprint, to component totals (`ComponentAggregator`), to the recipes that directly make those
+Blueprint (block counts), to component totals (`ComponentAggregator`), to the recipes that directly make those
 components (`RecipeExpander.TopLevel`), to the assembler queue. Only top-level components are
 queued: an SE2 converter requests the intermediates of its queued recipes from connected
 converters itself (`ItemConverterComponent.UpdateChildRequests`), so queuing them too would double
@@ -42,16 +42,24 @@ them.
 - The assembler is the converter, on any grid of the server session, whose recipes make the most
   of the needed components. Aiming at or selecting a block is not used yet.
 - Single player only: it needs the in-process server session.
+- Block cost is read from `CubeBlockDefinition.Items` (behind `IBlockCatalog`). That property is
+  public and Keen's API cookbook calls it the fully computed recipe, but nobody has checked it in
+  game, so it is marked UNVERIFIED.
 
-## Blueprint seam
+## Blueprint
 
-Reading blueprint files is a separate piece of work. The plugin reads its blueprint from
-`IBlueprintSource` (`Abstractions.cs`): block definition Guid to count. Until a reader exists,
-`HotkeyPatch.Blueprint` is a `NoBlueprintSource` and Ctrl+F9 reports "No blueprint loaded."
+Ctrl+F9 reads the **most recently edited local blueprint** through the game's own blueprint
+system (`IBlueprints.EnumerateAllAsync`, then `Blueprint.TryLoadGridAsync`). There is no picker yet.
+Blocks are the children of each root grid's `HierarchyComponentObjectBuilder` that carry a
+`CubeBlockObjectBuilder`, keyed by their `EntityCompositeDefinition` Guid. A headless probe that
+used the game's serializer counted this walk correctly on a real blueprint (81 blocks, matching its
+metadata). The in-game path has not been run. Anything else can feed the service through
+`IBlueprintSource` (`Abstractions.cs`).
 
 ## Layout
 
 - `Abstractions.cs`, `FabricationService.cs`: game-free. Logic lives in `Se2AutoFabrication.Core`.
+- `GameBlueprints.cs`: finds the blueprint service, loads the latest blueprint, counts its blocks.
 - `GameAdapter.cs`: the game calls (sessions, block costs, recipes, enqueue, assembler choice).
 - `HotkeyPatch.cs`: Harmony postfix on `Session.Update` polling Ctrl+F9 on the client session.
 - `Plugin.cs`: `IPlugin` entry point; patches once the engine exists.

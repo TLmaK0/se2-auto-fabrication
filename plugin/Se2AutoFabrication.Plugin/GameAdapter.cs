@@ -7,6 +7,7 @@ using Keen.Game2.Simulation.WorldObjects.Items;
 using Keen.VRage.Core;
 using Keen.VRage.Core.Game.Systems;
 using Keen.VRage.DCS.Components;
+using Keen.VRage.DCS.Definitions;
 using Keen.VRage.Library.Definitions;
 using Keen.VRage.Library.Diagnostics;
 using Keen.VRage.Library.Mathematics;
@@ -56,20 +57,16 @@ internal sealed class GameBlockCatalog : IBlockCatalog
 {
     public IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> GetBlockCosts(IEnumerable<string> blockIds)
     {
-        // VERIFIED-SIGNATURE (game 4.1.1.97): DefinitionManager : Singleton<DefinitionManager>,
-        //   bool TryGetDefinition<T : Definition>(Guid, out T).
-        var definitions = Singleton<DefinitionManager>.Instance;
         var costs = new Dictionary<string, IReadOnlyDictionary<string, int>>();
         foreach (var id in blockIds)
         {
-            if (!Guid.TryParse(id, out var guid)
-                || !definitions.TryGetDefinition<CubeBlockDefinition>(guid, out var block))
-                throw new KeyNotFoundException($"Unknown block definition '{id}'.");
+            var block = FindBlock(id) ?? throw new KeyNotFoundException($"Unknown block definition '{id}'.");
 
             // VERIFIED-SIGNATURE (game 4.1.1.97): CubeBlockDefinition.Items is ImmutableArray<ItemAmount>;
             //   ItemAmount has fields Item (ItemDefinition) and Amount (FixedPoint).
-            // UNVERIFIED: Items is the full build cost and may list an item twice (critical plus
-            //   optional part), so amounts are summed (Keen's api-cookbook.md, "Materials").
+            // UNVERIFIED: Items is the full build cost of one block (Keen's api-cookbook.md, "Materials",
+            //   calls it "the fully computed recipe"; another reading says the cost lives elsewhere).
+            //   It may list an item twice (critical plus optional part), so amounts are summed.
             var cost = new Dictionary<string, int>();
             foreach (var entry in block.Items)
             {
@@ -79,6 +76,21 @@ internal sealed class GameBlockCatalog : IBlockCatalog
             costs[id] = cost;
         }
         return costs;
+    }
+
+    /// <summary>The CubeBlockDefinition for a block id: a block's EntityCompositeDefinition Guid (what a blueprint stores), or a CubeBlockDefinition Guid.</summary>
+    private static CubeBlockDefinition? FindBlock(string id)
+    {
+        if (!Guid.TryParse(id, out var guid)) return null;
+        // VERIFIED-SIGNATURE (game 4.1.1.97): DefinitionManager : Singleton<DefinitionManager>,
+        //   bool TryGetDefinition<T : Definition>(Guid, out T); EntityCompositeDefinition.Definitions
+        //   (ImmutableArray<Definition>).
+        // UNVERIFIED: a block's composite lists its CubeBlockDefinition among Definitions (Keen's
+        //   api-cookbook.md: "eob.Definition.Definitions.OfType<CubeBlockDefinition>()").
+        var definitions = Singleton<DefinitionManager>.Instance;
+        if (definitions.TryGetDefinition<EntityCompositeDefinition>(guid, out var composite) && composite is not null)
+            return composite.Definitions.OfType<CubeBlockDefinition>().FirstOrDefault();
+        return definitions.TryGetDefinition<CubeBlockDefinition>(guid, out var block) ? block : null;
     }
 
     // VERIFIED-SIGNATURE (game 4.1.1.97): Definition.Guid (Guid).
