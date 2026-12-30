@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- DEVELOPMENT ONLY. Remote reflection on the running game; never ship it to players.
+       Needs the game DLLs (set Game2), so it is not in Se2AutoFabrication.sln and CI does not build it. -->
+  <PropertyGroup>
+    <!-- The game runs on .NET 9. A .NET 10 SDK builds this fine. -->
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <PlatformTarget>x64</PlatformTarget>
+    <AssemblyName>Se2DevBridge</AssemblyName>
+    <RootNamespace>Se2DevBridge</RootNamespace>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <!-- Keep local paths out of the DLL. -->
+    <Deterministic>true</Deterministic>
+    <PathMap>$(MSBuildProjectDirectory)=/_/$(MSBuildProjectName)</PathMap>
+  </PropertyGroup>
+
+  <Target Name="Verify" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(Game2)' == ''" Text="Set Game2 (folder with the SE2 DLLs): -p:Game2=... or devtools/Se2DevBridge/Directory.Build.props.user" />
+    <Error Condition="!Exists('$(Game2)/VRage.Core.dll')" Text="VRage.Core.dll not found in Game2: $(Game2)" />
+  </Target>
+
+  <!-- Optional: copy the plugin to DeployDir after each build. -->
+  <Target Name="DeployPlugin" AfterTargets="Build" Condition="'$(DeployDir)' != ''">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(DeployDir)" Retries="0" />
+  </Target>
+
+  <!-- Game assemblies: referenced in place, never copied (Private=false). -->
+  <ItemGroup>
+    <GameRef Include="VRage.Library;VRage.Core" />
+    <Reference Include="@(GameRef)">
+      <HintPath>$(Game2)/%(Identity).dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>
