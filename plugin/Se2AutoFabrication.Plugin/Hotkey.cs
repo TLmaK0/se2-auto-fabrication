@@ -1,3 +1,4 @@
+using Keen.Game2.Client.GameSystems.Blueprints;
 using Keen.Game2.Client.UI.InGame;
 using Keen.Game2.Client.UI.Shared.SystemNotification;
 using Keen.VRage.Core;
@@ -7,14 +8,16 @@ using Keen.VRage.Core.Input;
 using Keen.VRage.Input;
 using Keen.VRage.Library.Diagnostics;
 using Keen.VRage.Library.Utils;
+using Se2AutoFabrication.Core;
 
 namespace Se2AutoFabrication.Plugin;
 
 // Watches Ctrl+F9 through the game's public input event, the way the game's own UI does
 // (ControlHintsViewModel / InputCompositionDialogViewModel subscribe to
 // InputDeviceManager.OnBeforeProcessInput). No method patching. On a rising edge it reads the
-// latest local blueprint (client blueprint system), then runs the service on the engine update
-// queue against the server session.
+// selected or else the latest local blueprint (client blueprint system), then runs the service on the engine update
+// queue against the server session. When the blueprint screen (F10) is open with a blueprint
+// selected, that blueprint is used instead of the latest one.
 internal static class Hotkey
 {
     private static bool _wasPressed;
@@ -59,7 +62,9 @@ internal static class Hotkey
                 Interlocked.Exchange(ref _busy, 0);
                 return;
             }
-            _ = StartAsync(client, ui);
+            // Read on the engine thread, before any await, while the screen is as the player left it.
+            var screen = BlueprintScreenReader.Read();
+            _ = StartAsync(client, ui, screen);
         }
         catch (Exception e)
         {
@@ -68,7 +73,7 @@ internal static class Hotkey
         }
     }
 
-    private static async Task StartAsync(Session client, SessionInGameUISessionComponent ui)
+    private static async Task StartAsync(Session client, SessionInGameUISessionComponent ui, BlueprintScreen<Blueprint> screen)
     {
         // VERIFIED-SIGNATURE (game 4.1.1.97): IObservableDisposable
         //   SessionInGameUISessionComponent.DisplayNotification(NotificationViewModel);
@@ -86,10 +91,19 @@ internal static class Hotkey
                 return;
             }
 
-            var blueprint = await GameBlueprints.LoadLatestAsync(blueprints);
+            var pick = await BlueprintPick.ChooseAsync(screen, () => GameBlueprints.FindLatestAsync(blueprints));
+            if (pick.Blueprint is null)
+            {
+                notifier.Info(pick.Describe(""));
+                return;
+            }
+
+            // The label carries the reason, so every message the service shows says which blueprint and why.
+            var label = pick.Describe(GameBlueprints.NameOf(pick.Blueprint));
+            var blueprint = await GameBlueprints.LoadAsync(pick.Blueprint, blueprints, label);
             if (blueprint is null)
             {
-                notifier.Info("No local blueprint could be read; nothing queued.");
+                notifier.Info($"Blueprint {label} could not be read; nothing queued.");
                 return;
             }
 
