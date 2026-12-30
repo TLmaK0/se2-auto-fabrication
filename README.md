@@ -9,13 +9,16 @@
 
 ## What it does
 
-TO FILL IN: what it does, in the words of the person who has the problem. Not the architecture.
+You save a ship or station as a blueprint, stand on (or sit in, or aim at) your own grid, and press
+**Ctrl+F9**. The plugin works out every component the blueprint needs and queues them on the
+assemblers and smelters of your grid and the grids connected to it, so you do not have to add each
+component to each production queue by hand.
 
 ## Status
 
-Early: only a game-independent library (component aggregation) with tests exists; there is no plugin yet. The real status is the open issues:
-
-- Open work: `gh issue list --state open`
+Early, but it works end to end in single player (checked in game 4.1.1.97 on Windows); one recipe
+(Glass) is still refused and is being investigated. The real status is the open issues:
+<https://github.com/TLmaK0/se2-auto-fabrication/issues>
 
 ## Dev tools
 
@@ -25,9 +28,46 @@ the plugin and will move to its own repo.
 
 ## Install and run
 
-`dotnet test` from the repo root (.NET 10 SDK). There is no plugin to install yet.
+The game runs on .NET 9, so the plugin and `Se2AutoFabrication.Core` target `net9.0`; the tests
+target `net10.0`. Build with the .NET 10 SDK (Windows or Linux), pointing the `Game2` MSBuild
+property at the `Game2` folder next to `SpaceEngineers2.exe` so the build can reference the game
+DLLs:
+
+```
+dotnet build plugin/Se2AutoFabrication.Plugin -c Release -p:Game2=<game>\Game2
+```
+
+Copy **both** `Se2AutoFabrication.dll` and `Se2AutoFabrication.Core.dll` from
+`plugin/Se2AutoFabrication.Plugin/bin/Release/` into one folder on the game PC, for example
+`%USERPROFILE%\se2-plugins\Se2AutoFabrication\`. Then set the Steam launch option (with the full
+path written out):
+
+```
+-plugins:%USERPROFILE%\se2-plugins\Se2AutoFabrication\Se2AutoFabrication.dll
+```
+
+To load several plugins, put all the DLLs in **one** `-plugins:` argument separated by `;`; the game
+ignores a second `-plugins:`.
+
+In a single-player world, save the blueprint you want to build (Ctrl+F9 takes the most recently
+edited local blueprint), stand on, sit in or aim at your own grid, and press **Ctrl+F9**. The plugin
+counts the blueprint's blocks, computes the top-level components and queues them on your grid and
+the grids connected to it:
+
+- on an assembler first (an assembler is any block whose recipes consume no ore);
+- on a smelter or refinery only when no assembler can make that component. In SE2 the Smelter
+  makes most basic components directly from ore, so many go there.
+
+The game log then shows a line such as
+`Queued 9 recipe(s) for MiniHydroMiner: 8 on Smelter250, 1 on Assembler500`. The plugin uses only
+the game's standard public plugin API: no Harmony, no patching. More detail in
+[plugin/README.md](plugin/README.md).
 
 ## Quality gates
 
-`dotnet format --verify-no-changes`, `dotnet build -warnaserror`, `dotnet test --no-build` (needs the
-.NET 10 SDK). Same three run in CI.
+From the repo root with the .NET 10 SDK: `dotnet format --verify-no-changes`,
+`dotnet build -warnaserror`, `dotnet test --no-build`. The same three run in CI
+(`.github/workflows/ci.yml`) on `Se2AutoFabrication.sln`, which holds the Core library and its
+tests and the `devtools/Se2DevBridge.Mcp` server and its tests. The plugin and
+`devtools/Se2DevBridge` need the game DLLs, so they are not in the solution and are built outside
+CI.

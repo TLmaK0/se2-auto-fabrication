@@ -8,6 +8,10 @@
 
 **Space Engineers 2 plugin that reads a blueprint and automatically queues fabrication of all its components.**
 
+Today (game 4.1.1.97, single player): Ctrl+F9 reads the most recently edited local blueprint,
+computes its top-level components and queues them on the assemblers (then smelters/refineries) of
+the player's own grid and the grids connected to it.
+
 TO FILL IN: two or three more lines on what it does and, above all, **whose problem it solves**.
 
 ## Scope
@@ -90,6 +94,9 @@ main checkout.
 
 `dotnet format --verify-no-changes`, `dotnet build -warnaserror` and `dotnet test --no-build`,
 run from the repo root with .NET 10 and in CI (`.github/workflows/ci.yml`). The exit code is the verdict.
+They cover `Se2AutoFabrication.sln`: Core and its tests, plus `devtools/Se2DevBridge.Mcp` and its
+tests. The plugin and `devtools/Se2DevBridge` need the game DLLs (`-p:Game2=...`), so they are not
+in the solution and are built outside CI; nothing gates them automatically.
 Format was seen red (mis-spaced namespace, exit 2); build/test were seen red when tests referenced a
 class that did not exist yet (build error, exit 1). **The gate is the exit
 code, not the score**, and a pipe after a gate erases its verdict. A gate that has never been seen
