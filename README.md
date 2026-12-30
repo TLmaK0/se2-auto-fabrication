@@ -61,6 +61,10 @@ the grids connected to it:
 - on a smelter or refinery only when no assembler can make that component. In SE2 the Smelter
   makes most basic components directly from ore, so many go there.
 
+Only what is still missing is queued: components already queued on those grids or already stored
+in their inventories are subtracted, so pressing Ctrl+F9 twice does not queue anything twice. The
+message lists what was skipped, for example `Already have or queued: Steel Plate 120/161`.
+
 The game log then shows a line such as
 `Queued 9 recipe(s) for MiniHydroMiner: 8 on Smelter250, 1 on Assembler500`. The plugin uses only
 the game's standard public plugin API: no Harmony, no patching. More detail in

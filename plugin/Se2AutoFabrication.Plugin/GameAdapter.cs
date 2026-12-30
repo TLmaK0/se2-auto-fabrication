@@ -197,6 +197,37 @@ internal sealed class GameConverter(ItemConverterComponent converter) : IConvert
         }
     }
 
+    public IReadOnlyDictionary<string, int> Queued()
+    {
+        // VERIFIED-SIGNATURE (game 4.1.1.97): struct ItemConverterComponent.ConversionQueueItem with public
+        //   fields Recipe (ReferenceHandle<ItemRecipeDefinition>), Times (int) and Requester
+        //   (ReferenceHandle<Entity>?); T? ReferenceHandle<T>.GetValueOrDefault() (null when IsEmpty); bool DEntityContext.TryGet<T>(out T).
+        // Read from the game assemblies (4.1.1.97): the recipe being crafted is a ConversionQueueItem on the
+        //   converter's own data (Data.TryGet<ConversionQueueItem>), not in ConversionQueue; ConvertItems
+        //   decrements its Times after each finished run and removes it at 0, so Times is the runs left,
+        //   the one in progress included. TryEnqueueRecipe(recipe, n) stores Requester null; the
+        //   converter's own child requests (UpdateChildRequests) store the requesting converter.
+        // Seen in game 4.1.1.97 through the dev bridge: on a Smelter250, Data.TryGet<ConversionQueueItem>
+        //   returned the steel plate recipe being crafted (Times 25) while ConversionQueue held 8 more
+        //   entries; player-queued entries had Requester null, and one ingredient request had it set.
+        // UNVERIFIED: this method run in game (the members were read one by one through the bridge).
+        var entries = new List<(IReadOnlyDictionary<string, int>, int)>();
+        void Add(ItemConverterComponent.ConversionQueueItem entry)
+        {
+            if (entry.Requester.HasValue) return;
+            if (entry.Recipe.GetValueOrDefault() is { } recipe) entries.Add((Sum(recipe.Outputs), entry.Times));
+        }
+        if (converter.Data.TryGet<ItemConverterComponent.ConversionQueueItem>(out var current)) Add(current);
+        if (converter.Data.TryGet<ItemConverterComponent.ConversionQueueData>(out var queue))
+            foreach (var entry in queue.ConversionQueue)
+                Add(entry);
+        return StockCheck.Produced(entries);
+    }
+
+    /// <summary>The inventory the converter pulls its ingredients into; what is there is about to be consumed.</summary>
+    // VERIFIED-SIGNATURE (game 4.1.1.97): ItemConverterComponent.InputInventory (field, InventoryComponent).
+    internal InventoryComponent InputInventory => converter.InputInventory;
+
     private Dictionary<string, ItemRecipeDefinition> ReadDefinitions()
     {
         // VERIFIED-SIGNATURE (game 4.1.1.97): ItemConverterComponent.Definition (field,
@@ -275,7 +306,45 @@ internal sealed class GameConverterLocator(Session client, Session server) : ICo
             grid.VisitAllBlocksWithComponent<ItemConverterComponent>(c => found.Add(new GameConverter(c)), false);
         if (found.Count == 0)
             return new([], $"No production block on {string.Join(", ", choice.Grids.Select(Name))}; nothing queued.");
-        return new(found);
+        var ingredients = found.OfType<GameConverter>().Select(c => c.InputInventory).ToHashSet();
+        return new(found, null, InStock(choice.Grids, ingredients));
+    }
+
+    /// <summary>
+    /// Item id to amount in every block inventory on the grids (cargo containers, connectors,
+    /// production outputs...), except the converters' ingredient inventories, whose items are about to
+    /// be consumed by their queues.
+    /// </summary>
+    private static Dictionary<string, int> InStock(IEnumerable<CubeGridComponent> grids, HashSet<InventoryComponent> skip)
+    {
+        // VERIFIED-SIGNATURE (game 4.1.1.97): Entity.Components (field, ImmutableArray<Component>);
+        //   InventoryComponent.Items (ReadOnlySpan<ItemStack>); ItemStack fields Definition (ItemDefinition)
+        //   and Amount (FixedPoint); static FixedPoint.Floor(FixedPoint).
+        // Read from the game assemblies (4.1.1.97): a block has one InventoryComponent per inventory (a
+        //   converter has an input and an output one), and Entity.TryGet<T> returns only the first, so
+        //   every component of the block is checked. Items lists only that inventory's stacks.
+        // Seen in game 4.1.1.97 through the dev bridge: a Smelter250 block entity lists two
+        //   InventoryComponents in Components, the converter's InputInventory (ore) and OutputInventory
+        //   (made items such as steel plate and motors); a CargoContainer750 and a Connector150 have
+        //   theirs on the block entity too.
+        // UNVERIFIED: Items read live (reflection cannot call a span getter; the same stacks were read
+        //   through GetItemDefinition and CountItemAtIndex), and this method run in game.
+        var stock = new Dictionary<string, int>();
+        foreach (var grid in grids)
+            grid.VisitAllBlocksWithComponent<CubeBlockComponent>(block =>
+            {
+                foreach (var inventory in block.Entity.Components.OfType<InventoryComponent>())
+                {
+                    if (skip.Contains(inventory)) continue;
+                    foreach (var stack in inventory.Items)
+                    {
+                        if (stack.Definition is null) continue;
+                        var key = GameBlockCatalog.ItemId(stack.Definition);
+                        stock[key] = stock.GetValueOrDefault(key) + FixedPoint.Floor(stack.Amount).ToIntSafe();
+                    }
+                }
+            }, false);
+        return stock;
     }
 
     /// <summary>The grids the local player's character sits in, stands on and aims at, in that order.</summary>
