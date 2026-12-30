@@ -48,7 +48,7 @@ Arguments win over environment variables.
 
 The server connects to the bridge on the first tool call, not at start-up, and reconnects on the next
 call after the connection drops. If the bridge cannot be reached, tools answer
-`... is not reachable (game not running or tunnel down): ...`; start the game with the Se2DevBridge
+`... is not reachable (game not running or Se2DevBridge not loaded): ...`; start the game with the Se2DevBridge
 plugin and call again.
 
 ## Register it in Claude Code

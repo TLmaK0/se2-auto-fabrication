@@ -129,7 +129,7 @@ public class Se2ToolsTests
 
         var error = await Assert.ThrowsAsync<McpException>(() => Se2Tools.Ping(client));
 
-        Assert.Contains("game not running or tunnel down", error.Message);
+        Assert.Contains("game not running or Se2DevBridge not loaded", error.Message);
     }
 
     private static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement.Clone();

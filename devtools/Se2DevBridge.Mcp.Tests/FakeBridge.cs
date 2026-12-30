@@ -140,7 +140,7 @@ internal sealed class FakeConnection : IDisposable
     public Task FailAsync(JsonObject request, string error, string stack) =>
         WriteLineAsync(new JsonObject { ["id"] = request["id"]!.GetValue<int>(), ["ok"] = false, ["error"] = error, ["stack"] = stack }.ToJsonString());
 
-    /// <summary>Drops the connection, as a crashing game or a dying tunnel would.</summary>
+    /// <summary>Drops the connection, as a crashing game would.</summary>
     public void Close()
     {
         Closed = true;

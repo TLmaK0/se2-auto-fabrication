@@ -12,7 +12,7 @@ public class BridgeException : Exception
 /// <summary>The bridge could not be reached, or the connection dropped mid-call.</summary>
 public sealed class BridgeUnavailableException : BridgeException
 {
-    public const string Hint = "game not running or tunnel down";
+    public const string Hint = "game not running or Se2DevBridge not loaded";
 
     public BridgeUnavailableException(string endpoint, string detail, Exception? inner = null)
         : base($"Se2DevBridge at {endpoint} is not reachable ({Hint}): {detail}", inner)

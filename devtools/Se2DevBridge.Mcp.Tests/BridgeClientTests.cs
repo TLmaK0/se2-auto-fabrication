@@ -181,13 +181,13 @@ public class BridgeClientTests
     }
 
     [Fact]
-    public async Task An_unreachable_bridge_says_the_game_is_not_running_or_the_tunnel_is_down()
+    public async Task An_unreachable_bridge_says_the_game_is_not_running_or_the_bridge_is_not_loaded()
     {
         await using var client = new BridgeClient(new BridgeOptions("127.0.0.1", FreePort()), TestTimeout);
 
         var error = await Assert.ThrowsAsync<BridgeUnavailableException>(() => client.CallAsync("ping"));
 
-        Assert.Contains("game not running or tunnel down", error.Message);
+        Assert.Contains("game not running or Se2DevBridge not loaded", error.Message);
     }
 
     private static int FreePort()
