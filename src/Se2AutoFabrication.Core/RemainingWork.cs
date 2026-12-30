@@ -35,16 +35,4 @@ public static class RemainingWork
             needed.Remove(item);
         return needed;
     }
-
-    /// <summary>
-    /// "'Rover' (projection you are aiming at): 11 components still missing", or, when nothing is
-    /// missing, the whole "nothing queued" message.
-    /// </summary>
-    public static string Headline(string label, IReadOnlyDictionary<string, int> needed)
-    {
-        var total = needed.Values.Where(v => v > 0).Sum(v => (long)v);
-        return total == 0
-            ? $"{label}: nothing left to build; nothing queued."
-            : $"{label}: {total} components still missing";
-    }
 }

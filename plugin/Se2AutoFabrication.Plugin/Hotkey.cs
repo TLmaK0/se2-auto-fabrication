@@ -13,26 +13,21 @@ namespace Se2AutoFabrication.Plugin;
 
 // Watches Ctrl+F9 through the game's public input event, the way the game's own UI does
 // (ControlHintsViewModel / InputCompositionDialogViewModel subscribe to
-// InputDeviceManager.OnBeforeProcessInput). No method patching. On a rising edge it reads the
-// blueprint to fabricate (client blueprint system), then runs the service on the engine update
-// queue against the server session. The blueprint is, in order: the placed, unfinished blueprint whose
-// ghost blocks the player aims at (a projection; only what it still lacks is fabricated, see
-// AimedProjectionReader), the one held for placement (the
-// grid pasting tool), the last one held for placement this session (after placing a blueprint the
-// tool holds nothing, so this is the one just placed), the one selected in the open blueprint screen
-// (F10). Otherwise nothing is queued. The last held one is remembered by sampling the tool a few
-// times a second from the same input event, on the engine thread.
+// InputDeviceManager.OnBeforeProcessInput). No method patching. On a rising edge it reads what the
+// player is doing, on the engine update queue, and Core's HotkeyFlow decides, in two steps on one key:
+//   1. MEMORIZE what to build: the projection whose ghost blocks the player aims at
+//      (AimedProjectionReader), else the blueprint held for placement (HeldBlueprintReader), else the
+//      one selected in the terminal blueprint tab (BlueprintScreenReader). Only a reference is kept.
+//   2. FABRICATE: aiming at a real grid or a production block of theirs, what the memorized target
+//      lacks now is queued on that grid and the grids connected to it (FabricationService).
+// The memory outlives a fabrication and is forgotten when the session changes.
 internal static class Hotkey
 {
-    private const long SampleIntervalMs = 250;
-
     private static bool _wasPressed;
     private static int _busy;
-    private static int _sampleQueued;
-    private static readonly SampleThrottle Throttle = new(SampleIntervalMs);
 
-    // Engine thread only (Sample and Start both run on the update queue).
-    private static readonly LastHeld<Session, BlueprintCandidate> LastHeld = new();
+    // Engine thread only (Start runs on the update queue, and every continuation is queued back there).
+    private static readonly HotkeyFlow<Session, BuildTarget, AimedGrid> Flow = new(target => target.Name);
 
     /// <summary>Handler for InputDeviceManager.OnBeforeProcessInput. Only reads key state; all game work is queued.</summary>
     // VERIFIED-SIGNATURE (game 4.1.1.97): public event Action<InputDeviceManager>? InputDeviceManager.OnBeforeProcessInput,
@@ -46,9 +41,6 @@ internal static class Hotkey
             // VERIFIED-SIGNATURE (game 4.1.1.97): IInputDevice? InputDeviceManager.Keyboard;
             //   KeyboardInputs.F9 / KeyboardInputs.Control (static DigitalInput);
             //   bool DigitalInput.IsActive(IInputDevice).
-            if (Throttle.Due(Environment.TickCount64) && Interlocked.Exchange(ref _sampleQueued, 1) == 0)
-                OnEngine(Sample);
-
             var keyboard = devices.Keyboard;
             if (keyboard is null) return;
 
@@ -63,109 +55,185 @@ internal static class Hotkey
         }
     }
 
-    /// <summary>
-    /// Engine thread. Remembers the saved blueprint held for placement, if any. Reads an identity
-    /// only (no load, no block count), and a session change or unload (no client) forgets it.
-    /// </summary>
-    private static void Sample()
-    {
-        try
-        {
-            var client = GameSessions.FindClient();
-            LastHeld.Observe(client, client is null ? null : HeldBlueprintReader.ReadSaved(client));
-        }
-        catch (Exception e)
-        {
-            Log.Default.WriteLine(LogSeverity.Error, $"[{Plugin.Name}] held blueprint sample failed: {e}");
-        }
-        finally
-        {
-            Interlocked.Exchange(ref _sampleQueued, 0);
-        }
-    }
-
     private static void Start()
     {
+        var handedOff = false;
         try
         {
             // VERIFIED-SIGNATURE (game 4.1.1.97): static T GameEntityExtensions.TryGet<T>(this Session).
             // UNVERIFIED: only the client session has SessionInGameUISessionComponent (CometWorks template).
             var client = GameSessions.FindClient();
             var ui = client?.TryGet<SessionInGameUISessionComponent>();
-            if (client is null || ui is null)
+            Flow.Observe(client);
+            if (client is null || ui is null) return;
+
+            // VERIFIED-SIGNATURE (game 4.1.1.97): IObservableDisposable
+            //   SessionInGameUISessionComponent.DisplayNotification(NotificationViewModel);
+            //   NotificationViewModel(string title, string content, TimeSpan? timeout, ResourceHandle<GUIAsset>? icon).
+            // UNVERIFIED: safe to call from whatever thread an awaited game task resumes on; every
+            //   game-state call after an await is therefore moved back onto the engine update queue.
+            var notifier = new GameNotifier(msg => OnEngine(() => ui.DisplayNotification(
+                new NotificationViewModel(Plugin.Name, msg, TimeSpan.FromSeconds(8), null))));
+
+            var server = GameSessions.FindServer();
+            if (server is null)
             {
-                Interlocked.Exchange(ref _busy, 0);
+                notifier.Info("No local server session (multiplayer client?); nothing memorized or queued.");
                 return;
             }
+
             // Read on the engine thread, before any await, while the tool and the screen are as the player left them.
-            var aimed = ReadAimed(client);
-            var held = HeldBlueprintReader.Read(client);
-            var pick = BlueprintPick.Choose(aimed, held, LastHeld.For(client), BlueprintScreenReader.Read());
-            _ = StartAsync(client, ui, pick);
+            var context = new HotkeyContext<BuildTarget, AimedGrid>(
+                Safely("aimed projection", () => AimedProjectionReader.Read(client, server)),
+                Safely("held blueprint", () => HeldBlueprintReader.Read(client)),
+                Safely("selected blueprint", () => BlueprintScreenReader.Read().Selection),
+                Safely("aimed grid", () => AimedGridReader.Read(client, server)));
+            var decision = Flow.Press(client, context);
+            switch (decision.Step)
+            {
+                case HotkeyStep.Memorize:
+                    handedOff = true;
+                    _ = MemorizeAsync(client, server, decision.Target!, notifier);
+                    break;
+                case HotkeyStep.Fabricate:
+                    handedOff = true;
+                    _ = FabricateAsync(client, server, decision.Target!, decision.Grid!, notifier);
+                    break;
+                default:
+                    notifier.Info(decision.Message ?? HotkeyMessages.HowToStart);
+                    break;
+            }
         }
         catch (Exception e)
         {
-            Interlocked.Exchange(ref _busy, 0);
             Log.Default.WriteLine(LogSeverity.Error, $"[{Plugin.Name}] hotkey start failed: {e}");
+        }
+        finally
+        {
+            if (!handedOff) Interlocked.Exchange(ref _busy, 0);
         }
     }
 
-    /// <summary>The placed blueprint aimed at, or null; a failure is logged and the other sources still apply.</summary>
-    private static BlueprintCandidate? ReadAimed(Session client)
+    /// <summary>A read that failed is logged and counts as nothing, so the other readings still apply.</summary>
+    private static T? Safely<T>(string what, Func<T?> read) where T : class
     {
         try
         {
-            var server = GameSessions.FindServer();
-            return server is null ? null : AimedProjectionReader.Read(client, server);
+            return read();
         }
         catch (Exception e)
         {
-            Log.Default.WriteLine(LogSeverity.Error, $"[{Plugin.Name}] aimed projection read failed: {e}");
+            Log.Default.WriteLine(LogSeverity.Error, $"[{Plugin.Name}] {what} read failed: {e}");
             return null;
         }
     }
 
-    private static async Task StartAsync(Session client, SessionInGameUISessionComponent ui, BlueprintPick<BlueprintCandidate> pick)
+    /// <summary>Step 1: says what was memorized and how many components it needs (its full cost, before any stock).</summary>
+    private static async Task MemorizeAsync(Session client, Session server, MemorizedTarget<BuildTarget> target, INotifier notifier)
     {
-        // VERIFIED-SIGNATURE (game 4.1.1.97): IObservableDisposable
-        //   SessionInGameUISessionComponent.DisplayNotification(NotificationViewModel);
-        //   NotificationViewModel(string title, string content, TimeSpan? timeout, ResourceHandle<GUIAsset>? icon).
-        // UNVERIFIED: safe to call from whatever thread an awaited game task resumes on; every
-        //   game-state call after an await is therefore moved back onto the engine update queue.
-        var notifier = new GameNotifier(msg => OnEngine(() => ui.DisplayNotification(
-            new NotificationViewModel(Plugin.Name, msg, TimeSpan.FromSeconds(6), null))));
         try
         {
-            var blueprints = GameBlueprints.Find(client);
-            if (blueprints is null)
+            var blueprint = await ReadAsync(client, server, target, notifier);
+            if (blueprint is null) return;
+            await OnEngineAsync(() =>
             {
-                notifier.Info("Blueprint system not found; nothing queued.");
-                return;
-            }
-
-            if (pick.Blueprint is null)
-            {
-                notifier.Info(pick.Describe(""));
-                return;
-            }
-
-            // The label carries the reason, so every message the service shows says which blueprint and why.
-            var (label, blueprint) = await pick.Blueprint.LoadAsync(blueprints, pick.Describe);
-            if (blueprint is null)
-            {
-                notifier.Info($"Blueprint {label} could not be read; nothing queued.");
-                return;
-            }
-
-            OnEngine(() => RunOnce(client, blueprint, notifier, pick.Blueprint.Production));
+                var needed = Needed(blueprint);
+                if (needed is null)
+                {
+                    Flow.Forget(target);
+                    notifier.Info($"Cannot read '{blueprint.Name}'; nothing memorized.");
+                    return;
+                }
+                notifier.Info(HotkeyMessages.Memorized(blueprint.Name, target.Kind, needed.Values.Sum(v => (long)v)));
+            });
         }
         catch (Exception e)
         {
-            Log.Default.WriteLine(LogSeverity.Error, $"[{Plugin.Name}] blueprint load failed: {e}");
+            Log.Default.WriteLine(LogSeverity.Error, $"[{Plugin.Name}] memorize failed: {e}");
         }
         finally
         {
             Interlocked.Exchange(ref _busy, 0);
+        }
+    }
+
+    /// <summary>Step 2: recomputes what the memorized target lacks now and queues it where the player aims.</summary>
+    private static async Task FabricateAsync(
+        Session client, Session server, MemorizedTarget<BuildTarget> target, AimedGrid aimed, INotifier notifier)
+    {
+        try
+        {
+            var blueprint = await ReadAsync(client, server, target, notifier);
+            if (blueprint is null) return;
+            await OnEngineAsync(() => new FabricationService(
+                GameConverterLocator.Name(aimed.Grid), blueprint, new GameBlockCatalog(), new GameItemCatalog(),
+                new GameConverterLocator(client, server, aimed), notifier).Run());
+        }
+        catch (Exception e)
+        {
+            Log.Default.WriteLine(LogSeverity.Error, $"[{Plugin.Name}] fabricate failed: {e}");
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _busy, 0);
+        }
+    }
+
+    /// <summary>
+    /// The memorized target read now: a projection's blocks it still lacks (on the engine thread), or a
+    /// blueprint's blocks (loaded through the blueprint system). Null, with the player told why, when it
+    /// cannot be read; a projection that is gone or finished is then forgotten.
+    /// </summary>
+    private static async Task<LoadedBlueprint?> ReadAsync(
+        Session client, Session server, MemorizedTarget<BuildTarget> target, INotifier notifier)
+    {
+        switch (target.Target)
+        {
+            case ProjectionTarget projection:
+                return await OnEngineAsync(() =>
+                {
+                    var unbuilt = AimedProjectionReader.Unbuilt(projection, server);
+                    if (unbuilt is null || unbuilt.Count == 0)
+                    {
+                        Flow.Forget(target);
+                        notifier.Info(unbuilt is null
+                            ? HotkeyMessages.ProjectionGone(projection.Name)
+                            : HotkeyMessages.ProjectionFinished(projection.Name));
+                        return null;
+                    }
+                    return new LoadedBlueprint(projection.Name, unbuilt);
+                });
+            case BlueprintCandidate candidate:
+                var blueprints = await OnEngineAsync(() => GameBlueprints.Find(client));
+                if (blueprints is null)
+                {
+                    notifier.Info("Blueprint system not found; nothing done.");
+                    return null;
+                }
+                var loaded = await candidate.LoadAsync(blueprints);
+                if (loaded is null)
+                {
+                    Flow.Forget(target);
+                    notifier.Info($"Blueprint '{candidate.Name}' could not be read; forgotten.");
+                }
+                return loaded;
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>Item id to amount the blueprint needs, before any stock; null when a block is unknown. Engine thread.</summary>
+    private static Dictionary<string, int>? Needed(LoadedBlueprint blueprint)
+    {
+        var counts = blueprint.CountBlocks() ?? new Dictionary<string, int>();
+        try
+        {
+            return RemainingWork.Needed(counts, new GameBlockCatalog().GetBlockCosts(counts.Keys), blueprint.Unfinished() ?? []);
+        }
+        catch (KeyNotFoundException e)
+        {
+            Log.Default.WriteLine(LogSeverity.Error, $"[{Plugin.Name}] {e.Message}");
+            return null;
         }
     }
 
@@ -173,22 +241,27 @@ internal static class Hotkey
     //   void ContinuationQueue.Enqueue(Action). Keen's plugin template uses it for engine-thread work.
     private static void OnEngine(Action action) => Singleton<VRageCore>.Instance.UpdateQueue.Enqueue(action);
 
-    private static void RunOnce(Session client, IBlueprintSource blueprint, INotifier notifier, ProductionHint? production)
+    /// <summary>Runs <paramref name="work"/> on the engine update queue and waits for it.</summary>
+    private static Task OnEngineAsync(Action work) => OnEngineAsync<object?>(() =>
     {
-        try
-        {
-            var server = GameSessions.FindServer();
-            if (server is null)
-            {
-                notifier.Info("No local server session (multiplayer client?); nothing queued.");
-                return;
-            }
+        work();
+        return null;
+    });
 
-            new FabricationService(blueprint, new GameBlockCatalog(), new GameItemCatalog(), new GameConverterLocator(client, server, production), notifier).Run();
-        }
-        catch (Exception e)
+    private static Task<T> OnEngineAsync<T>(Func<T> work)
+    {
+        var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        OnEngine(() =>
         {
-            Log.Default.WriteLine(LogSeverity.Error, $"[{Plugin.Name}] run failed: {e}");
-        }
+            try
+            {
+                done.SetResult(work());
+            }
+            catch (Exception e)
+            {
+                done.SetException(e);
+            }
+        });
+        return done.Task;
     }
 }

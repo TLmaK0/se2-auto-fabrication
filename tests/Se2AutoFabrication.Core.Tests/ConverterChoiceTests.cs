@@ -177,3 +177,53 @@ public class ConverterChoiceTests
             new Dictionary<string, int> { ["Wire"] = 1 }, [Smelter], IsOre, freeSlots: [1, 1]));
     }
 }
+
+public class ConverterChoicePreferredTests
+{
+    private static bool IsOre(string item) => item.EndsWith("Ore", StringComparison.Ordinal);
+
+    private static Recipe R(string input, string output) =>
+        new(new Dictionary<string, int> { [input] = 1 }, new Dictionary<string, int> { [output] = 1 });
+
+    private static readonly Dictionary<string, Recipe> BigAssembler = new()
+    {
+        ["Compressor"] = R("Motor", "Compressor"),
+        ["HeavyPlate"] = R("SteelPlate", "HeavyPlate"),
+    };
+
+    private static readonly Dictionary<string, Recipe> SmallAssembler = new() { ["Compressor"] = R("Motor", "Compressor") };
+
+    private static readonly Dictionary<string, Recipe> Smelter = new()
+    {
+        ["SteelPlate"] = R("IronOre", "SteelPlate"),
+        ["Compressor"] = R("IronOre", "Compressor"),
+    };
+
+    private static readonly Dictionary<string, int> Needed = new() { ["Compressor"] = 2, ["HeavyPlate"] = 3 };
+
+    [Fact]
+    public void The_preferred_converter_wins_over_one_of_the_same_kind_that_makes_more()
+    {
+        var result = ConverterChoice.Assign(Needed, [BigAssembler, SmallAssembler], IsOre, preferred: 1);
+
+        Assert.Equal(new Dictionary<string, int> { ["Compressor"] = 2 }, result.ItemsPerConverter[1]);
+        Assert.Equal(new Dictionary<string, int> { ["HeavyPlate"] = 3 }, result.ItemsPerConverter[0]);
+    }
+
+    [Fact]
+    public void A_preferred_smelter_never_wins_over_an_assembler()
+    {
+        var result = ConverterChoice.Assign(Needed, [SmallAssembler, Smelter], IsOre, preferred: 1);
+
+        Assert.Equal(new Dictionary<string, int> { ["Compressor"] = 2 }, result.ItemsPerConverter[0]);
+        Assert.Empty(result.ItemsPerConverter[1]);
+    }
+
+    [Fact]
+    public void A_preferred_converter_with_a_full_queue_is_skipped()
+    {
+        var result = ConverterChoice.Assign(Needed, [BigAssembler, SmallAssembler], IsOre, [5, 0], preferred: 1);
+
+        Assert.Equal(Needed, result.ItemsPerConverter[0]);
+    }
+}

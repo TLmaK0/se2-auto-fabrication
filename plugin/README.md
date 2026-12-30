@@ -3,7 +3,8 @@
 The plugin **compiles against Space Engineers 2 game version 4.1.1.97** with no errors and no
 warnings, and has been **run in that game version on Windows, in single player**: Ctrl+F9 queued a
 blueprint's components (log: `Queued 9 recipe(s) for ExampleMiner: 8 on Smelter250, 1 on
-Assembler500`). One recipe (Glass) was refused; the cause is being investigated. It needs the game DLLs to build, so it is
+Assembler500`), before the two-step flow below. The two-step flow (memorize, then fabricate) has
+not been run in game yet. One recipe (Glass) was refused; the cause is being investigated. It needs the game DLLs to build, so it is
 deliberately **not** in `Se2AutoFabrication.sln` and **not** built by CI; the main build stays green
 without the game.
 
@@ -31,7 +32,8 @@ The game loads plugins itself, no loader needed:
 SpaceEngineers2.exe "-plugins:<full path>\Se2AutoFabrication.dll"
 ```
 
-(Or put `"-plugins:..."` in the Steam launch options.) In a single-player world, press **Ctrl+F9**.
+(Or put `"-plugins:..."` in the Steam launch options.) In a single-player world, press **Ctrl+F9**
+once to memorize what to build, and again, aiming at your grid, to queue it (see below).
 
 ## What it does (MVP)
 
@@ -41,11 +43,12 @@ queued: an SE2 converter requests the intermediates of its queued recipes from c
 converters itself (`ItemConverterComponent.UpdateChildRequests`), so queuing them too would double
 them.
 
-- Only the player's grid is searched (`PlayerGrids`): the grid the player sits in, stands on or
-  aims at (in that order), plus the grids connected to it (`CubeGridComponent.GetAllGridsInShip`,
-  seen in game to include connector-docked grids), keeping only the grids the player owns (the
-  grid's `OwnershipComponent.Owner` equals the local player identity). With no such grid nothing is
-  queued and the message says why. Faction-shared grids are not included.
+- Only the grid the player aims at is searched (`PlayerGrids.ForAimed`), and only when the player
+  owns it (the grid's `OwnershipComponent.Owner` equals the local player identity), plus the grids
+  connected to it (`CubeGridComponent.GetAllGridsInShip`, seen in game to include connector-docked
+  grids) that the player owns too. Grids are never guessed by proximity, nor from the grid the player
+  stands on or sits in. Otherwise nothing is queued and the message says why. Faction-shared grids
+  are not included.
 - Only what is still missing is queued (`StockCheck`): the needed amount minus what the
   converters on those grids already have queued for the player (recipe outputs times the runs left,
   the recipe being crafted included; entries a converter requested from another as ingredients are
@@ -62,49 +65,62 @@ them.
   definition type and recipe category, so recipe inputs are what tells them apart. Smelters make
   the basic components (steel plate, steel tube, motor, wire, construction component...) from ore,
   and no assembler can make those, so they still go to a smelter.
-- Choosing one particular block (the aimed-at block alone) is not done yet.
+- When the aimed block is itself a production block, it is preferred over the others of its kind
+  (`ConverterChoice.Assign(..., preferred)`); an aimed smelter still never takes a component an
+  assembler can make, and a full queue still sends the component elsewhere.
 - Single player only: it needs the in-process server session.
 - Block cost is read from `CubeBlockDefinition.Items` (behind `IBlockCatalog`). That property is
   public and Keen's API cookbook calls it the fully computed recipe, but nobody has checked it in
   game, so it is marked UNVERIFIED.
 
-## Blueprint
+## Two steps on one key
 
-Ctrl+F9 picks the blueprint in this order (`BlueprintPick` in Core), and the message says which:
+What Ctrl+F9 does is decided by context (`HotkeyFlow` in Core, tested without the game):
 
-1. The placed, unfinished blueprint whose **ghost blocks** the player is aiming at
-   (`AimedProjectionReader.cs`), on the server session: the living character's
-   `InteractedEntityProviderServerComponent.InteractedEntity` when it carries a
-   `ProjectionSourceComponent` (seen live with a welder out). Otherwise, as a fallback in case the aim
-   provider does not report ghosts empty-handed (not verified), the look ray
-   (`CharacterApproximateToolOriginProviderComponent.WorldTransform`, the origin the game's own raycast
-   detector uses, 30 m long) is cast against each of the player's projections:
-   `AggregatedWorldBoundingBox.Intersect`, then `GridProjectionAABBComponent.TryGetBlockAt` every 0.1 m
-   (`ProjectionAim` in Core). The nearest ghost hit wins, unless the aimed real block is nearer. Aiming at a real grid never picks a projection, even with projections attached to it.
-   Only the unbuilt blocks are fabricated: the full cost (`CubeBlockDefinition.Items`) of every block
-   still in the projection (the children of its root grid builders). Half-welded blocks already on the
-   parent grid are **not** counted: nothing public tells which of them came from this projection. The
-   projection is named after its own root grid (`ProjectionLabel` in Core), never after the grid it is
-   attached to: `'Rover' (projection you are aiming at, attached to 'Base')`, or `the projection you
-   are aiming at (attached to 'Base')` without a name; `ProjectionSourceComponent` has no blueprint
-   metadata. Production blocks come from the first group with one of (`PlayerGrids.ForProjection`):
-   the grid the projection is attached to and its connected grids; the player's grids as below; the
-   nearest owned grid within 50 m of the player or the aimed point.
-2. The one **held for placement** in the grid pasting tool (`HeldBlueprintReader.cs`):
-   `ClientPlayersSessionComponent.TryGetActiveToolbarHandler()`, the `GridPastingToolbarHandlerComponent`
-   on its entity, its `Tool`, that tool's `GridPastingToolComponent.ActivePrefab.PrefabOrigin`. A
-   `Blueprint` origin (placed from the blueprint screen) or a `BlueprintToolbarTile` origin (its
-   `BlueprintId`, through `IBlueprints.TryLoadAsync`) is loaded like any other blueprint; a copied grid
-   has no blueprint behind it, so the held bundle's blocks are counted directly.
-3. The **last one held for placement this session** (`LastHeld` in Core): after a blueprint is placed
-   the tool holds nothing, so this is the one just placed. `Hotkey.cs` samples the tool at most four
-   times a second (`SampleThrottle`) from the same `InputDeviceManager.OnBeforeProcessInput` event,
-   on the engine update queue, and keeps only the `Blueprint` or the tile's `BlueprintId`, never the
-   bundle. A held copied grid is not remembered. A sample from another client session, or with none
-   (world unloaded), forgets it.
-4. The one **selected in the open blueprint screen** (`BlueprintScreenReader.cs`).
+1. **Memorize** what to build, the first of:
+   1. the projection whose **ghost blocks** the player aims at (`AimedProjectionReader.cs`);
+   2. the blueprint **held for placement** (`HeldBlueprintReader.cs`);
+   3. the blueprint **selected in the terminal blueprint tab** (`BlueprintScreenReader.cs`).
 
-Otherwise nothing is queued, and the message asks to aim at a projection, or hold or place a blueprint first.
+   Only a reference is kept: the projection's `ProjectionSourceComponent`, or the `Blueprint` (or a
+   toolbar tile's `BlueprintId`); a held copied grid has no blueprint behind it, so its block counts
+   are kept. Its cost is never stored. The message says what it needs:
+   `Memorized 'Rover' (projection): 161 components needed. Now aim at where to build it and press Ctrl+F9.`
+2. **Fabricate**, when none of those applies and the player aims at a **real grid** or one of its
+   blocks (`AimedGridReader` in `GameAdapter.cs`: the living character's
+   `InteractedEntityProviderServerComponent.InteractedEntity`, its grid through
+   `CubeBlockComponent.Grid`; a projection entity is never taken for a real grid). What is missing is
+   recomputed now: for a projection, the blocks still in it; for a blueprint, its full cost, loaded
+   again. `FabricationService` then subtracts what is queued and in stock on the target grids and
+   queues the rest: `Queued 'Rover' on 'Base': ...`.
+
+The memory outlives a fabrication, so a second press on the base adds only what is still missing.
+It is forgotten when the client session changes (another world, or back to the menu), and when a
+memorized projection no longer exists (it left `GridProjectionsSessionComponent.Projections`) or is
+finished (no blocks left in it); the message says so. Aiming at a real grid with nothing memorized
+says to memorize something first; aiming at nothing says what to do next. There is no "last placed"
+fallback: memorizing replaces it.
+
+### Reading the targets
+
+- **Aimed projection**, on the server session: `InteractedEntity` when it carries a
+  `ProjectionSourceComponent` (seen live with a welder out). Otherwise, as a fallback in case the aim
+  provider does not report ghosts empty-handed (not verified), the look ray
+  (`CharacterApproximateToolOriginProviderComponent.WorldTransform`, the origin the game's own raycast
+  detector uses, 30 m long) is cast against each of the player's projections:
+  `AggregatedWorldBoundingBox.Intersect`, then `GridProjectionAABBComponent.TryGetBlockAt` every 0.1 m
+  (`ProjectionAim` in Core). The nearest ghost hit wins, unless the aimed real block is nearer.
+  What it lacks is the full cost (`CubeBlockDefinition.Items`) of every block still in the projection
+  (the children of its root grid builders). Half-welded blocks already on the parent grid are **not**
+  counted: nothing public tells which of them came from this projection. The projection is named after
+  its own root grid (`ProjectionLabel` in Core), never after the grid it is attached to; an unnamed
+  one is `unnamed, attached to Base`. `ProjectionSourceComponent` has no blueprint metadata.
+- **Held blueprint**: `ClientPlayersSessionComponent.TryGetActiveToolbarHandler()`, the
+  `GridPastingToolbarHandlerComponent` on its entity, its `Tool`, that tool's
+  `GridPastingToolComponent.ActivePrefab.PrefabOrigin`: a `Blueprint` (placed from the blueprint
+  screen), a `BlueprintToolbarTile` (its `BlueprintId`, through `IBlueprints.TryLoadAsync`), or
+  anything else (a copied grid, whose held bundle's blocks are counted directly).
+- **Selected blueprint**: the terminal's blueprint tab (`TerminalBlueprintsScreenViewModel.SelectedBlueprint`).
 
 A saved blueprint is then read through the game's own blueprint system (`Blueprint.TryLoadGridAsync`, with the
 blueprint system component as the task lifetime, as the game itself does).
@@ -118,11 +134,11 @@ metadata), and the in-game path has since run (see the top of this file). Anythi
 
 - `Abstractions.cs`, `FabricationService.cs`: game-free. Logic lives in `Se2AutoFabrication.Core`.
 - `GameBlueprints.cs`: finds the blueprint service, loads a blueprint and counts its blocks.
-- `AimedProjectionReader.cs`: the placed blueprint aimed at and what it still lacks.
-- `HeldBlueprintReader.cs`, `BlueprintScreenReader.cs`: the blueprint held for placement, and the one selected in the blueprint screen.
-- `GameAdapter.cs`: the game calls (sessions, block costs, item types and names, recipes, enqueue, the player's grids and their converters).
+- `AimedProjectionReader.cs`: the projection aimed at, and what a memorized one still lacks.
+- `HeldBlueprintReader.cs`, `BlueprintScreenReader.cs`: the memorizable targets (`BuildTarget`), the blueprint held for placement, and the one selected in the blueprint screen.
+- `GameAdapter.cs`: the game calls (sessions, the local character, the aimed grid, block costs, item types and names, recipes, enqueue, the target grids and their converters).
 - `Hotkey.cs`: watches Ctrl+F9 through the game's public `InputDeviceManager.OnBeforeProcessInput`
-  event (the game's own UI subscribes to it the same way) and queues the work on the engine thread.
+  event (the game's own UI subscribes to it the same way), feeds `HotkeyFlow` on the engine thread and runs its decision.
 - `Plugin.cs`: `IPlugin` entry point; subscribes the hotkey once the engine exists.
 
 Every game call is marked `// VERIFIED-SIGNATURE (game 4.1.1.97)` when its signature was read from
