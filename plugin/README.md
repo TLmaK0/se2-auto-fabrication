@@ -2,7 +2,7 @@
 
 The plugin **compiles against Space Engineers 2 game version 4.1.1.97** with no errors and no
 warnings, and has been **run in that game version on Windows, in single player**: Ctrl+F9 queued a
-blueprint's components (log: `Queued 9 recipe(s) for MiniHydroMiner: 8 on Smelter250, 1 on
+blueprint's components (log: `Queued 9 recipe(s) for ExampleMiner: 8 on Smelter250, 1 on
 Assembler500`). One recipe (Glass) was refused; the cause is being investigated. It needs the game DLLs to build, so it is
 deliberately **not** in `Se2AutoFabrication.sln` and **not** built by CI; the main build stays green
 without the game.

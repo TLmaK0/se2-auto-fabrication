@@ -33,7 +33,7 @@ public class LastHeldTests
     {
         var last = new LastHeld<object, string>();
 
-        last.Observe(SessionA, "MiniHydroMiner");
+        last.Observe(SessionA, "ExampleMiner");
         last.Observe(SessionA, null);
         last.Observe(SessionA, "Mini");
         last.Observe(SessionA, null);

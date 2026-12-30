@@ -70,7 +70,7 @@ in their inventories are subtracted, so pressing Ctrl+F9 twice does not queue an
 message lists what was skipped, for example `Already have or queued: Steel Plate 120/161`.
 
 The game log then shows a line such as
-`Queued 9 recipe(s) for MiniHydroMiner: 8 on Smelter250, 1 on Assembler500`. The plugin uses only
+`Queued 9 recipe(s) for ExampleMiner: 8 on Smelter250, 1 on Assembler500`. The plugin uses only
 the game's standard public plugin API: no Harmony, no patching. More detail in
 [plugin/README.md](plugin/README.md).
 
