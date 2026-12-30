@@ -93,7 +93,7 @@ internal static class Hotkey
                 return;
             }
 
-            OnEngine(() => RunOnce(blueprint, notifier));
+            OnEngine(() => RunOnce(client, blueprint, notifier));
         }
         catch (Exception e)
         {
@@ -109,7 +109,7 @@ internal static class Hotkey
     //   void ContinuationQueue.Enqueue(Action). Keen's plugin template uses it for engine-thread work.
     private static void OnEngine(Action action) => Singleton<VRageCore>.Instance.UpdateQueue.Enqueue(action);
 
-    private static void RunOnce(IBlueprintSource blueprint, INotifier notifier)
+    private static void RunOnce(Session client, IBlueprintSource blueprint, INotifier notifier)
     {
         try
         {
@@ -120,7 +120,7 @@ internal static class Hotkey
                 return;
             }
 
-            new FabricationService(blueprint, new GameBlockCatalog(), new GameItemCatalog(), new GameConverterLocator(server), notifier).Run();
+            new FabricationService(blueprint, new GameBlockCatalog(), new GameItemCatalog(), new GameConverterLocator(client, server), notifier).Run();
         }
         catch (Exception e)
         {

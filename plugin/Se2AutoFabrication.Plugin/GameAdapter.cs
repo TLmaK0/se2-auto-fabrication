@@ -1,10 +1,17 @@
+using Keen.Game2.Client.GameSystems.PlayerControl;
 using Keen.Game2.Game.SessionComponents;
+using Keen.Game2.Simulation.GameSystems.Ownership;
+using Keen.Game2.Simulation.GameSystems.Physicss;
 using Keen.Game2.Simulation.RuntimeSystems.CoreScenes;
 using Keen.Game2.Simulation.WorldObjects.CubeBlocks;
 using Keen.Game2.Simulation.WorldObjects.CubeBlocks.Production.ItemConverters;
+using Keen.Game2.Simulation.WorldObjects.Characters;
 using Keen.Game2.Simulation.WorldObjects.CubeGrids;
 using Keen.Game2.Simulation.WorldObjects.Items;
+using Keen.Game2.Simulation.WorldObjects.Shared;
+using Keen.Game2.Simulation.WorldObjects.Tools;
 using Keen.VRage.Core;
+using Keen.VRage.Core.Game.Components;
 using Keen.VRage.Core.Game.Systems;
 using Keen.VRage.DCS.Components;
 using Keen.VRage.DCS.Definitions;
@@ -205,13 +212,13 @@ internal sealed class GameConverter(ItemConverterComponent converter) : IConvert
 }
 
 /// <summary>
-/// Every converter on every grid of the server session. Which one gets which item is Core's
-/// <see cref="ConverterChoice"/>. MVP: the aimed-at or selected block, and the player's own grid, are
-/// not used yet.
+/// The converters on the local player's grid: the grid they sit in, stand on or aim at, plus every
+/// grid connected to it, keeping only the grids the player owns (Core's <see cref="PlayerGrids"/>).
+/// Which converter gets which item is Core's <see cref="ConverterChoice"/>.
 /// </summary>
-internal sealed class GameConverterLocator(Session server) : IConverterLocator
+internal sealed class GameConverterLocator(Session client, Session server) : IConverterLocator
 {
-    public IReadOnlyList<IConverterTarget> FindAll()
+    public ConverterSearch FindAll()
     {
         // VERIFIED-SIGNATURE (game 4.1.1.97): Session.Scene, Scene.IsCurrentThreadDCS().
         // UNVERIFIED: GetEntitiesOfType asserts off a DCS-synchronised thread (Keen's api-cookbook.md),
@@ -219,21 +226,93 @@ internal sealed class GameConverterLocator(Session server) : IConverterLocator
         if (!server.Scene.IsCurrentThreadDCS())
         {
             Log.Default.WriteLine(LogSeverity.Warning, $"[{Plugin.Name}] not on a DCS thread; skipped.");
-            return [];
+            return new([], "Not on the game thread; nothing queued.");
+        }
+
+        // VERIFIED-SIGNATURE (game 4.1.1.97): static T GameEntityExtensions.TryGet<T>(this Session);
+        //   IdentityId ClientPlayersSessionComponent.LocalPlayerIdentity.
+        // Seen in game 4.1.1.97 through the dev bridge: the client session has it, and its identity is
+        //   the Owner of the player's server-side character and of the player's grids.
+        var players = client.TryGet<ClientPlayersSessionComponent>();
+        if (players is null) return new([], "Local player not found; nothing queued.");
+        var me = players.LocalPlayerIdentity;
+
+        var choice = PlayerGrids.Choose(Anchors(me), Connected, grid => IsOwnedBy(grid.Entity, me));
+        switch (choice.Status)
+        {
+            case PlayerGridStatus.NoGrid:
+                return new([], "You are not in, on or aiming at a grid; nothing queued.");
+            case PlayerGridStatus.NotOwned:
+                return new([], "The grid you are in, on or aiming at is not yours; nothing queued.");
         }
 
         var found = new List<IConverterTarget>();
-        // VERIFIED-SIGNATURE (game 4.1.1.97): IEnumerable<Entity> Session.GetEntitiesOfType<T : Component>();
-        //   CubeGridComponent.VisitAllBlocksWithComponent<T : Component>(Action<T> visitor, bool includeSubgrids).
-        // UNVERIFIED: GetEntitiesOfType<CubeGridComponent> lists every grid, subgrids included, so
-        //   includeSubgrids is false to visit each block once.
-        foreach (var gridEntity in server.GetEntitiesOfType<CubeGridComponent>())
-        {
-            var grid = gridEntity?.TryGet<CubeGridComponent>();
-            if (grid is null) continue;
+        // VERIFIED-SIGNATURE (game 4.1.1.97): CubeGridComponent.VisitAllBlocksWithComponent<T : Component>(
+        //   Action<T> visitor, bool includeSubgrids).
+        // includeSubgrids is false because Connected already lists every linked grid, so each block is
+        //   visited once.
+        foreach (var grid in choice.Grids)
             grid.VisitAllBlocksWithComponent<ItemConverterComponent>(c => found.Add(new GameConverter(c)), false);
+        if (found.Count == 0)
+            return new([], $"No production block on {string.Join(", ", choice.Grids.Select(Name))}; nothing queued.");
+        return new(found);
+    }
+
+    /// <summary>The grids the local player's character sits in, stands on and aims at, in that order.</summary>
+    private IEnumerable<CubeGridComponent?> Anchors(IdentityId me)
+    {
+        // VERIFIED-SIGNATURE (game 4.1.1.97): IEnumerable<Entity> Session.GetEntitiesOfType<T : Component>();
+        //   OwnershipComponent.Owner (IdentityId); bool IdentityId.Equals(IdentityId);
+        //   CharacterLifeComponent.IsAlive; SeatableComponent.CurrentSeat (ISeat); ISeat.Entity;
+        //   CharacterSupportTrackerComponent.SupportingEntities (ICollection<Entity>);
+        //   InteractedEntityProviderServerComponent.InteractedEntity (Entity).
+        // Seen in game 4.1.1.97 through the dev bridge: the server session lists the player's character
+        //   under CharacterComponent, owned by the local identity; with a tool out, InteractedEntity is
+        //   the aimed-at block (a Refinery750) on the server, and CubeBlockComponent.Grid is its grid.
+        // UNVERIFIED: in a seat the character is still listed and CurrentSeat.Entity is the seat block;
+        //   standing on a grid fills SupportingEntities with the grid or a block of it (it was empty
+        //   while flying with the jetpack).
+        foreach (var character in server.GetEntitiesOfType<CharacterComponent>())
+        {
+            if (character is null || !IsOwnedBy(character, me)) continue;
+            if (character.TryGet<CharacterLifeComponent>() is { IsAlive: false }) continue;
+
+            yield return GridOf(character.TryGet<SeatableComponent>()?.CurrentSeat?.Entity);
+            var support = character.TryGet<CharacterSupportTrackerComponent>()?.SupportingEntities;
+            if (support is not null)
+                foreach (var entity in support.ToList())
+                    yield return GridOf(entity);
+            yield return GridOf(character.TryGet<InteractedEntityProviderServerComponent>()?.InteractedEntity);
         }
-        return found;
+    }
+
+    // VERIFIED-SIGNATURE (game 4.1.1.97): IEnumerable<Entity> CubeGridComponent.GetAllGridsInShip().
+    // Seen in game 4.1.1.97 through the dev bridge: for a base with three ships docked by connectors
+    //   (no rotor, hinge or piston on them) it lists all four grids, the grid itself included; for a
+    //   lone grid it lists only that grid.
+    // UNVERIFIED: grids joined by a rotor, hinge or piston are listed too.
+    private static IEnumerable<CubeGridComponent> Connected(CubeGridComponent grid) =>
+        grid.GetAllGridsInShip().Select(e => e?.TryGet<CubeGridComponent>()).OfType<CubeGridComponent>();
+
+    /// <summary>The grid an entity is (a grid) or belongs to (a block). Null when neither.</summary>
+    // VERIFIED-SIGNATURE (game 4.1.1.97): CubeBlockComponent.Grid (CubeGridComponent). Seen in game:
+    //   TryGet<CubeBlockComponent> on a block entity returns its PowerableBlockComponent subclass.
+    private static CubeGridComponent? GridOf(Entity? entity) =>
+        entity is null ? null : entity.TryGet<CubeGridComponent>() ?? entity.TryGet<CubeBlockComponent>()?.Grid;
+
+    // Seen in game 4.1.1.97 through the dev bridge: ownership is on the grid entity (an
+    //   OwnershipComponent); production blocks have none. Grids of other parties are owned by other
+    //   identities (NPC grids by small ids such as 1 or 2).
+    // UNVERIFIED: faction sharing; a grid owned by a faction mate is left out.
+    private static bool IsOwnedBy(Entity? entity, IdentityId me) =>
+        entity?.TryGet<OwnershipComponent>() is { } ownership && ownership.Owner.Equals(me);
+
+    // VERIFIED-SIGNATURE (game 4.1.1.97): CubeGridComponent.DisplayName (LocalizableText),
+    //   string LocalizableText.EvaluateText(Func<string, string> filter = null).
+    private static string Name(CubeGridComponent grid)
+    {
+        var name = grid.DisplayName.EvaluateText();
+        return string.IsNullOrWhiteSpace(name) ? "your grid" : name;
     }
 }
 

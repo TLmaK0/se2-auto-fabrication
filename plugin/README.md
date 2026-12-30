@@ -39,7 +39,12 @@ queued: an SE2 converter requests the intermediates of its queued recipes from c
 converters itself (`ItemConverterComponent.UpdateChildRequests`), so queuing them too would double
 them.
 
-- Each component goes to one converter, on any grid of the server session, that can make it
+- Only the player's grid is searched (`PlayerGrids`): the grid the player sits in, stands on or
+  aims at (in that order), plus the grids connected to it (`CubeGridComponent.GetAllGridsInShip`,
+  seen in game to include connector-docked grids), keeping only the grids the player owns (the
+  grid's `OwnershipComponent.Owner` equals the local player identity). With no such grid nothing is
+  queued and the message says why. Faction-shared grids are not included.
+- Each component goes to one converter on those grids that can make it
   (`ConverterChoice`). Assemblers come first; a smelter or refinery gets a component only when no
   assembler can make it. Among converters of the same kind, the one that makes the most of the
   needed components wins. Components nobody can make are named in the message.
@@ -48,7 +53,7 @@ them.
   definition type and recipe category, so recipe inputs are what tells them apart. Smelters make
   the basic components (steel plate, steel tube, motor, wire, construction component...) from ore,
   and no assembler can make those, so they still go to a smelter.
-- Aiming at or selecting a block, or limiting the search to the player's grid, is not done yet.
+- Choosing one particular block (the aimed-at block alone) is not done yet.
 - Single player only: it needs the in-process server session.
 - Block cost is read from `CubeBlockDefinition.Items` (behind `IBlockCatalog`). That property is
   public and Keen's API cookbook calls it the fully computed recipe, but nobody has checked it in
@@ -69,7 +74,7 @@ metadata). The in-game path has not been run. Anything else can feed the service
 
 - `Abstractions.cs`, `FabricationService.cs`: game-free. Logic lives in `Se2AutoFabrication.Core`.
 - `GameBlueprints.cs`: finds the blueprint service, loads the latest blueprint, counts its blocks.
-- `GameAdapter.cs`: the game calls (sessions, block costs, item types and names, recipes, enqueue, converter list).
+- `GameAdapter.cs`: the game calls (sessions, block costs, item types and names, recipes, enqueue, the player's grids and their converters).
 - `Hotkey.cs`: watches Ctrl+F9 through the game's public `InputDeviceManager.OnBeforeProcessInput`
   event (the game's own UI subscribes to it the same way) and queues the work on the engine thread.
 - `Plugin.cs`: `IPlugin` entry point; subscribes the hotkey once the engine exists.
