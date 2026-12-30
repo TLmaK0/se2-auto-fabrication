@@ -53,10 +53,23 @@ public interface IConverterTarget
 
     /// <summary>Queues a recipe; false when the converter refused (in game 4.1.1.97 only a full queue).</summary>
     bool TryEnqueue(string recipeId, int runs);
+
+    /// <summary>
+    /// Item id to amount this converter's queue will still make for the player: recipe outputs times
+    /// remaining runs, the recipe being crafted included. Entries another converter requested as
+    /// ingredients for its own recipe are left out, since that converter consumes them.
+    /// </summary>
+    IReadOnlyDictionary<string, int> Queued();
 }
 
-/// <summary>The converters that may receive the queue, and, when there is none, why (shown to the player).</summary>
-public sealed record ConverterSearch(IReadOnlyList<IConverterTarget> Converters, string? WhyNone = null);
+/// <summary>
+/// The converters that may receive the queue, and, when there is none, why (shown to the player).
+/// <c>InStock</c> is item id to amount stored on the same grids; null counts as nothing stored.
+/// </summary>
+public sealed record ConverterSearch(
+    IReadOnlyList<IConverterTarget> Converters,
+    string? WhyNone = null,
+    IReadOnlyDictionary<string, int>? InStock = null);
 
 /// <summary>Lists the converters that may receive the queue.</summary>
 public interface IConverterLocator

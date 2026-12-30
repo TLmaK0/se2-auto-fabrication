@@ -45,9 +45,18 @@ public sealed class FabricationService(
         if (converters.Count == 0)
             return Done(search.WhyNone ?? "No production block found; nothing queued.", null, []);
 
+        var queuedItems = new Dictionary<string, int>();
+        foreach (var converter in converters)
+            foreach (var (item, amount) in converter.Queued())
+                queuedItems[item] = queuedItems.GetValueOrDefault(item) + amount;
+        var check = StockCheck.Missing(totals, queuedItems, search.InStock ?? new Dictionary<string, int>());
+        var covered = StockCheck.FormatCovered(check, totals, items.DisplayName);
+        if (check.Missing.Count == 0)
+            return Done($"Nothing missing for {blueprint.Name}; nothing queued. Already have or queued: {covered}.", null, []);
+
         var recipes = converters.Select(c => c.GetRecipes()).ToList();
         var freeSlots = converters.Select(c => c.FreeQueueSlots).ToList();
-        var assignment = ConverterChoice.Assign(totals, recipes, items.IsRawMaterial, freeSlots);
+        var assignment = ConverterChoice.Assign(check.Missing, recipes, items.IsRawMaterial, freeSlots);
 
         var plans = new List<int>();
         var plan = new TopLevelPlan[converters.Count];
@@ -90,6 +99,7 @@ public sealed class FabricationService(
         var noSpace = ItemList.Format(assignment.NoQueueSpace, items.DisplayName);
         var message = $"Queued {total} recipe(s) for {blueprint.Name}"
             + (queued.Count > 0 ? $": {string.Join(", ", queued)}." : ".")
+            + (covered.Length > 0 ? $" Already have or queued: {covered}." : "")
             + (refused.Count > 0 ? $" Refused: {string.Join("; ", refused)}." : "")
             + (noSpace.Length > 0 ? $" Not queued, every block that makes them has a full queue: {noSpace}." : "")
             + (unmakeable.Length > 0 ? $" No production block can make: {unmakeable}." : "");

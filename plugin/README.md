@@ -46,6 +46,13 @@ them.
   seen in game to include connector-docked grids), keeping only the grids the player owns (the
   grid's `OwnershipComponent.Owner` equals the local player identity). With no such grid nothing is
   queued and the message says why. Faction-shared grids are not included.
+- Only what is still missing is queued (`StockCheck`): the needed amount minus what the
+  converters on those grids already have queued for the player (recipe outputs times the runs left,
+  the recipe being crafted included; entries a converter requested from another as ingredients are
+  left out) and minus what the block inventories on those grids hold (cargo containers, connectors,
+  converter outputs; a converter's ingredient inventory is left out, its items are about to be
+  consumed). Pressing Ctrl+F9 twice queues nothing the second time. The message lists what was
+  skipped ("Already have or queued: Steel Plate 120/161"), and says so when nothing is missing.
 - Each component goes to one converter on those grids that can make it
   (`ConverterChoice`). Assemblers come first; a smelter or refinery gets a component only when no
   assembler can make it. Among converters of the same kind, the one that makes the most of the
