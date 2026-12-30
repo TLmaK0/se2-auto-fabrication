@@ -72,16 +72,24 @@ them.
 
 Ctrl+F9 picks the blueprint in this order (`BlueprintPick` in Core), and the message says which:
 
-1. The placed, unfinished blueprint the player is **aiming at** (`AimedProjectionReader.cs`), on the
-   server session: the character's `InteractedEntityProviderServerComponent.InteractedEntity`. When it
-   carries a `ProjectionSourceComponent` (a ghost block), that projection and the grid it is attached
-   to (`GridProjectionsSessionComponent.TryGetParentGrid`); when it is a real grid, or a block of one,
-   with projections attached (`AllProjections`), those projections and that grid. Only what is still
-   missing is fabricated (`RemainingWork` in Core): the full cost (`CubeBlockDefinition.Items`) of
-   every block still in a projection (the children of its root grid builders), plus, for every block
-   of the grid below full `EffectiveBuildProgress`, `GetItemsForProgress(progress, 1)` minus
-   `CountPrepaidItem`, as the game's welder computes it. The message starts with
-   `'Name' (projection you are aiming at): N components still missing`.
+1. The placed, unfinished blueprint whose **ghost blocks** the player is aiming at
+   (`AimedProjectionReader.cs`), on the server session: the living character's
+   `InteractedEntityProviderServerComponent.InteractedEntity` when it carries a
+   `ProjectionSourceComponent` (seen live with a welder out). Otherwise, as a fallback in case the aim
+   provider does not report ghosts empty-handed (not verified), the look ray
+   (`CharacterApproximateToolOriginProviderComponent.WorldTransform`, the origin the game's own raycast
+   detector uses, 30 m long) is cast against each of the player's projections:
+   `AggregatedWorldBoundingBox.Intersect`, then `GridProjectionAABBComponent.TryGetBlockAt` every 0.1 m
+   (`ProjectionAim` in Core). The nearest ghost hit wins, unless the aimed real block is nearer. Aiming at a real grid never picks a projection, even with projections attached to it.
+   Only the unbuilt blocks are fabricated: the full cost (`CubeBlockDefinition.Items`) of every block
+   still in the projection (the children of its root grid builders). Half-welded blocks already on the
+   parent grid are **not** counted: nothing public tells which of them came from this projection. The
+   projection is named after its own root grid (`ProjectionLabel` in Core), never after the grid it is
+   attached to: `'Rover' (projection you are aiming at, attached to 'Base')`, or `the projection you
+   are aiming at (attached to 'Base')` without a name; `ProjectionSourceComponent` has no blueprint
+   metadata. Production blocks come from the first group with one of (`PlayerGrids.ForProjection`):
+   the grid the projection is attached to and its connected grids; the player's grids as below; the
+   nearest owned grid within 50 m of the player or the aimed point.
 2. The one **held for placement** in the grid pasting tool (`HeldBlueprintReader.cs`):
    `ClientPlayersSessionComponent.TryGetActiveToolbarHandler()`, the `GridPastingToolbarHandlerComponent`
    on its entity, its `Tool`, that tool's `GridPastingToolComponent.ActivePrefab.PrefabOrigin`. A

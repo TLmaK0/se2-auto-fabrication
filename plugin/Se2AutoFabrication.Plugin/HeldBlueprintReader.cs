@@ -4,11 +4,19 @@ using Keen.Game2.Client.GameSystems.Blueprints;
 using Keen.Game2.Client.GameSystems.PlayerControl;
 using Keen.Game2.Simulation.GameSystems.Blueprints;
 using Keen.Game2.Simulation.GameSystems.Toolbars;
+using Keen.Game2.Simulation.WorldObjects.CubeGrids;
 using Keen.VRage.Core.Game.Components;
 using Keen.VRage.Core.Game.Systems;
+using Keen.VRage.Library.Mathematics;
 using Se2AutoFabrication.Core;
 
 namespace Se2AutoFabrication.Plugin;
+
+/// <summary>
+/// For a projection: the grid it is attached to (null when free), whose production blocks are used
+/// first, and the aimed point on it, from which the nearest owned grid is looked for otherwise.
+/// </summary>
+internal sealed record ProductionHint(CubeGridComponent? Parent, Vector3D Point);
 
 /// <summary>A blueprint Ctrl+F9 may fabricate, read into block counts only once it is chosen.</summary>
 internal abstract class BlueprintCandidate
@@ -32,8 +40,12 @@ internal abstract class BlueprintCandidate
     /// A placed blueprint, already read: its unbuilt block counts and its unfinished blocks, so only
     /// what it still lacks is fabricated.
     /// </summary>
-    public static BlueprintCandidate Placed(string name, IReadOnlyDictionary<string, int> unbuilt, IReadOnlyList<UnfinishedBlock> unfinished) =>
-        new PlacedCandidate(name, unbuilt, unfinished);
+    public static BlueprintCandidate Placed(
+        string label, IReadOnlyDictionary<string, int> unbuilt, IReadOnlyList<UnfinishedBlock> unfinished, ProductionHint hint) =>
+        new PlacedCandidate(label, unbuilt, unfinished, hint);
+
+    /// <summary>Where the production blocks should come from for this blueprint; null to use the player's grids.</summary>
+    public virtual ProductionHint? Production => null;
 
     private sealed class Stored(Blueprint blueprint) : BlueprintCandidate
     {
@@ -66,12 +78,15 @@ internal abstract class BlueprintCandidate
         }
     }
 
-    private sealed class PlacedCandidate(string name, IReadOnlyDictionary<string, int> unbuilt, IReadOnlyList<UnfinishedBlock> unfinished)
+    private sealed class PlacedCandidate(
+        string label0, IReadOnlyDictionary<string, int> unbuilt, IReadOnlyList<UnfinishedBlock> unfinished, ProductionHint hint)
         : BlueprintCandidate
     {
+        public override ProductionHint? Production => hint;
+
         public override Task<(string, LoadedBlueprint?)> LoadAsync(IBlueprints blueprints, Func<string, string> describe)
         {
-            var label = describe(name);
+            var label = describe(label0);
             return Task.FromResult<(string, LoadedBlueprint?)>((label, new LoadedBlueprint(label, unbuilt, unfinished)));
         }
     }

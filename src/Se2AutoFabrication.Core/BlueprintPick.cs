@@ -33,8 +33,8 @@ public static class BlueprintScreen
 public enum BlueprintOrigin
 {
     /// <summary>
-    /// The placed, unfinished blueprint the player is aiming at: a projection, or a partly built grid
-    /// with a projection attached. Only what it still lacks is fabricated.
+    /// The placed, unfinished blueprint whose ghost blocks the player is aiming at (a projection).
+    /// Only what it still lacks is fabricated. Aiming at a real grid never picks this.
     /// </summary>
     Aimed,
 
@@ -60,12 +60,14 @@ public sealed record BlueprintPick<TBlueprint>(BlueprintOrigin Origin, Blueprint
 {
     /// <summary>
     /// Text for the player: the blueprint's name and why it was used, for example
-    /// <c>'Rover' (selected in the blueprint screen)</c>. When Origin is None, the whole
+    /// <c>'Rover' (selected in the blueprint screen)</c>; for Aimed, <paramref name="name"/> is already
+    /// the whole label and is returned as is. When Origin is None, the whole
     /// "nothing queued" message instead.
     /// </summary>
     public string Describe(string name) => Origin switch
     {
-        BlueprintOrigin.Aimed => $"'{name}' (projection you are aiming at)",
+        // The aimed projection already carries its whole label (ProjectionLabel.Describe).
+        BlueprintOrigin.Aimed => name,
         BlueprintOrigin.Held => $"'{name}' (held for placement)",
         BlueprintOrigin.LastHeld => $"'{name}' (last placed)",
         BlueprintOrigin.Selected => $"'{name}' (selected in the blueprint screen)",

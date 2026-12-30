@@ -15,9 +15,9 @@ namespace Se2AutoFabrication.Plugin;
 // (ControlHintsViewModel / InputCompositionDialogViewModel subscribe to
 // InputDeviceManager.OnBeforeProcessInput). No method patching. On a rising edge it reads the
 // blueprint to fabricate (client blueprint system), then runs the service on the engine update
-// queue against the server session. The blueprint is, in order: the placed, unfinished blueprint the
-// player aims at (a projection, or a real grid with one attached; only what it still lacks is
-// fabricated, see AimedProjectionReader), the one held for placement (the
+// queue against the server session. The blueprint is, in order: the placed, unfinished blueprint whose
+// ghost blocks the player aims at (a projection; only what it still lacks is fabricated, see
+// AimedProjectionReader), the one held for placement (the
 // grid pasting tool), the last one held for placement this session (after placing a blueprint the
 // tool holds nothing, so this is the one just placed), the one selected in the open blueprint screen
 // (F10). Otherwise nothing is queued. The last held one is remembered by sampling the tool a few
@@ -157,7 +157,7 @@ internal static class Hotkey
                 return;
             }
 
-            OnEngine(() => RunOnce(client, blueprint, notifier));
+            OnEngine(() => RunOnce(client, blueprint, notifier, pick.Blueprint.Production));
         }
         catch (Exception e)
         {
@@ -173,7 +173,7 @@ internal static class Hotkey
     //   void ContinuationQueue.Enqueue(Action). Keen's plugin template uses it for engine-thread work.
     private static void OnEngine(Action action) => Singleton<VRageCore>.Instance.UpdateQueue.Enqueue(action);
 
-    private static void RunOnce(Session client, IBlueprintSource blueprint, INotifier notifier)
+    private static void RunOnce(Session client, IBlueprintSource blueprint, INotifier notifier, ProductionHint? production)
     {
         try
         {
@@ -184,7 +184,7 @@ internal static class Hotkey
                 return;
             }
 
-            new FabricationService(blueprint, new GameBlockCatalog(), new GameItemCatalog(), new GameConverterLocator(client, server), notifier).Run();
+            new FabricationService(blueprint, new GameBlockCatalog(), new GameItemCatalog(), new GameConverterLocator(client, server, production), notifier).Run();
         }
         catch (Exception e)
         {
