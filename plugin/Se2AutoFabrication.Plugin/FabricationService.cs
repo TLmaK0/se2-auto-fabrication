@@ -27,23 +27,34 @@ public sealed class FabricationService(
         var counts = blueprint.CountBlocks();
         if (counts is null)
             return Done("No blueprint loaded.", null, []);
-        if (counts.Count == 0)
+        var unfinished = blueprint.Unfinished();
+        if (counts.Count == 0 && unfinished is null)
             return Done($"Blueprint {blueprint.Name} has no blocks.", null, []);
 
         Dictionary<string, int> totals;
         try
         {
-            totals = ComponentAggregator.Aggregate(counts, catalog.GetBlockCosts(counts.Keys));
+            totals = RemainingWork.Needed(counts, catalog.GetBlockCosts(counts.Keys), unfinished ?? []);
         }
         catch (KeyNotFoundException e)
         {
             return Done($"Cannot read blueprint {blueprint.Name}: {e.Message}", null, []);
         }
 
+        // A placed blueprint: say first how much it still lacks, before what is queued for it.
+        var headline = "";
+        if (unfinished is not null)
+        {
+            headline = RemainingWork.Headline(blueprint.Name, totals);
+            if (totals.Count == 0)
+                return Done(headline, null, []);
+            headline += ". ";
+        }
+
         var search = locator.FindAll();
         var converters = search.Converters;
         if (converters.Count == 0)
-            return Done(search.WhyNone ?? "No production block found; nothing queued.", null, []);
+            return Done(headline + (search.WhyNone ?? "No production block found; nothing queued."), null, []);
 
         var queuedItems = new Dictionary<string, int>();
         foreach (var converter in converters)
@@ -52,7 +63,7 @@ public sealed class FabricationService(
         var check = StockCheck.Missing(totals, queuedItems, search.InStock ?? new Dictionary<string, int>());
         var covered = StockCheck.FormatCovered(check, totals, items.DisplayName);
         if (check.Missing.Count == 0)
-            return Done($"Nothing missing for {blueprint.Name}; nothing queued. Already have or queued: {covered}.", null, []);
+            return Done($"{headline}Nothing missing for {blueprint.Name}; nothing queued. Already have or queued: {covered}.", null, []);
 
         var recipes = converters.Select(c => c.GetRecipes()).ToList();
         var freeSlots = converters.Select(c => c.FreeQueueSlots).ToList();
@@ -71,7 +82,7 @@ public sealed class FabricationService(
         }
         catch (InvalidOperationException e)
         {
-            return Done($"Cannot build a plan: {e.Message}", assignment, []);
+            return Done($"{headline}Cannot build a plan: {e.Message}", assignment, []);
         }
 
         var refused = new List<string>();
@@ -97,7 +108,7 @@ public sealed class FabricationService(
 
         var unmakeable = ItemList.Format(assignment.Unmakeable, items.DisplayName);
         var noSpace = ItemList.Format(assignment.NoQueueSpace, items.DisplayName);
-        var message = $"Queued {total} recipe(s) for {blueprint.Name}"
+        var message = $"{headline}Queued {total} recipe(s) for {blueprint.Name}"
             + (queued.Count > 0 ? $": {string.Join(", ", queued)}." : ".")
             + (covered.Length > 0 ? $" Already have or queued: {covered}." : "")
             + (refused.Count > 0 ? $" Refused: {string.Join("; ", refused)}." : "")

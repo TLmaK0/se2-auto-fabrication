@@ -23,7 +23,7 @@ using Se2AutoFabrication.Core;
 
 namespace Se2AutoFabrication.Plugin;
 
-// The ONLY file, with Hotkey.cs, GameBlueprints.cs and Plugin.cs, that talks to the game. It compiles against
+// The ONLY files that talk to the game are this one, Hotkey.cs, GameBlueprints.cs, the *Reader.cs files and Plugin.cs. It compiles against
 // game 4.1.1.97 but has NOT been run in game yet.
 //   VERIFIED-SIGNATURE (game 4.1.1.97): the member exists with this signature, read from the game
 //     assemblies' metadata. Says nothing about runtime behaviour.
@@ -393,12 +393,12 @@ internal sealed class GameConverterLocator(Session client, Session server) : ICo
     //   OwnershipComponent); production blocks have none. Grids of other parties are owned by other
     //   identities (NPC grids by small ids such as 1 or 2).
     // UNVERIFIED: faction sharing; a grid owned by a faction mate is left out.
-    private static bool IsOwnedBy(Entity? entity, IdentityId me) =>
+    internal static bool IsOwnedBy(Entity? entity, IdentityId me) =>
         entity?.TryGet<OwnershipComponent>() is { } ownership && ownership.Owner.Equals(me);
 
     // VERIFIED-SIGNATURE (game 4.1.1.97): CubeGridComponent.DisplayName (LocalizableText),
     //   string LocalizableText.EvaluateText(Func<string, string> filter = null).
-    private static string Name(CubeGridComponent grid)
+    internal static string Name(CubeGridComponent grid)
     {
         var name = grid.DisplayName.EvaluateText();
         return string.IsNullOrWhiteSpace(name) ? "your grid" : name;
