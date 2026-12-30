@@ -1,123 +1,225 @@
+using Keen.Game2.Game.SessionComponents;
+using Keen.Game2.Simulation.RuntimeSystems.CoreScenes;
+using Keen.Game2.Simulation.WorldObjects.CubeBlocks;
 using Keen.Game2.Simulation.WorldObjects.CubeBlocks.Production.ItemConverters;
+using Keen.Game2.Simulation.WorldObjects.CubeGrids;
+using Keen.Game2.Simulation.WorldObjects.Items;
+using Keen.VRage.Core;
+using Keen.VRage.Core.Game.Systems;
+using Keen.VRage.DCS.Components;
+using Keen.VRage.DCS.Definitions;
+using Keen.VRage.Library.Definitions;
 using Keen.VRage.Library.Diagnostics;
+using Keen.VRage.Library.Mathematics;
+using Keen.VRage.Library.Utils;
 using Se2AutoFabrication.Core;
 
 namespace Se2AutoFabrication.Plugin;
 
-// The ONLY file that talks to the game. Nothing here has been compiled or run: the game DLLs were
-// not available when it was written. Every call is marked UNVERIFIED with where the claim came from.
-// Sources (MIT, viligante8/SpaceEngineers2BuildPlanner):
-//   [API]  https://github.com/viligante8/SpaceEngineers2BuildPlanner/blob/main/notes/build-planner-api.md
-//   [PROD] https://github.com/viligante8/SpaceEngineers2BuildPlanner/blob/main/BuildPlanner/src/ComponentProduction.cs
-//   [INV]  https://github.com/viligante8/SpaceEngineers2BuildPlanner/blob/main/BuildPlanner/src/InventorySources.cs
+// The ONLY file, with HotkeyPatch.cs and Plugin.cs, that talks to the game. It compiles against
+// game 4.1.1.97 but has NOT been run in game yet.
+//   VERIFIED-SIGNATURE (game 4.1.1.97): the member exists with this signature, read from the game
+//     assemblies' metadata. Says nothing about runtime behaviour.
+//   UNVERIFIED: a behaviour or threading assumption nobody has checked in game.
+// Sources (MIT): KeenSoftwareHouse/Se2PrototypeHubandSkill (api-cookbook.md, core/Sessions.cs) and
+// viligante8/SpaceEngineers2BuildPlanner (notes/build-planner-api.md).
 
-/// <summary>Reads blocks and block costs from the grid the player is on.</summary>
-internal sealed class GameGridReader(object grid) : IGridReader
+/// <summary>Finds the client and server world sessions. Logic adapted from Keen's core/Sessions.cs (MIT).</summary>
+internal static class GameSessions
 {
-    // Block id to definition, filled by CountBlocks and read by GetBlockCosts.
-    private readonly Dictionary<string, object> _definitions = [];
-
-    public IReadOnlyDictionary<string, int> CountBlocks()
+    /// <summary>The authoritative (server) session: in single player, the in-process one. Null in a menu or as a client of someone else's game.</summary>
+    public static Session? FindServer()
     {
-        var counts = new Dictionary<string, int>();
-        // UNVERIFIED: CubeGridComponent.VisitAllBlocksWithComponent<CubeBlockComponent>(...) exists, and its
-        //   callback shape. Named in the task brief only; no signature was read.
-        //   https://github.com/viligante8/SpaceEngineers2BuildPlanner/blob/main/notes/build-planner-api.md
-        // UNVERIFIED: CubeBlockComponent.Definition is a public CubeBlockDefinition.
-        //   https://github.com/viligante8/SpaceEngineers2BuildPlanner/blob/main/BuildPlanner/src/IntegrityToolAccess.cs
-        // UNVERIFIED: the definition has a stable string id (assumed Definition.Id.ToString()).
-        // Intended shape:
-        //   cubeGrid.VisitAllBlocksWithComponent<CubeBlockComponent>(block =>
-        //   {
-        //       var def = block.Definition; var id = def.Id.ToString();
-        //       _definitions[id] = def; counts[id] = counts.GetValueOrDefault(id) + 1;
-        //   });
-        throw new NotImplementedException("Wire up VisitAllBlocksWithComponent on a machine with the game DLLs.");
-    }
+        // VERIFIED-SIGNATURE (game 4.1.1.97): Singleton<T>.Instance, VRageCore.Engine (Entity),
+        //   Entity.Scene, GameCoreScene.GameClient/GameServer/Entities, WorldSessionComponent.OwnedSession.
+        // UNVERIFIED: Scene.UserObject is the GameCoreScene, and in single player GameServer is null so
+        //   the server is the other WorldSessionComponent (Keen's Sessions.cs, seen in game by Keen).
+        var engine = Singleton<VRageCore>.Instance.Engine;
+        if (engine?.Scene?.UserObject is not GameCoreScene core) return null;
 
+        var clientEntity = core.GameClient;
+        var client = clientEntity?.TryGet<WorldSessionComponent>()?.OwnedSession;
+        var server = core.GameServer?.TryGet<WorldSessionComponent>()?.OwnedSession;
+        if (server is not null) return server;
+
+        foreach (var e in core.Entities)
+        {
+            if (ReferenceEquals(e, clientEntity)) continue;
+            var s = e.TryGet<WorldSessionComponent>()?.OwnedSession;
+            if (s is not null && !ReferenceEquals(s, client)) return s;
+        }
+        return null;
+    }
+}
+
+/// <summary>Block costs from the game's CubeBlockDefinitions.</summary>
+internal sealed class GameBlockCatalog : IBlockCatalog
+{
     public IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> GetBlockCosts(IEnumerable<string> blockIds)
     {
         var costs = new Dictionary<string, IReadOnlyDictionary<string, int>>();
         foreach (var id in blockIds)
         {
-            // UNVERIFIED: CubeBlockDefinition.Items is the full component list needed to build the block
-            //   (not Recipe.CriticalItems, which is a proportion), as ItemAmount { Item, Amount }.
-            //   https://github.com/viligante8/SpaceEngineers2BuildPlanner/blob/main/BuildPlanner/src/BuildPlannerQueue.cs
-            // UNVERIFIED: ItemAmount.Amount is a FixedPoint convertible with (int); Item.Id as a string key.
-            _ = _definitions[id];
-            throw new NotImplementedException("Map CubeBlockDefinition.Items to component id and amount.");
+            var block = FindBlock(id) ?? throw new KeyNotFoundException($"Unknown block definition '{id}'.");
+
+            // VERIFIED-SIGNATURE (game 4.1.1.97): CubeBlockDefinition.Items is ImmutableArray<ItemAmount>;
+            //   ItemAmount has fields Item (ItemDefinition) and Amount (FixedPoint).
+            // UNVERIFIED: Items is the full build cost of one block (Keen's api-cookbook.md, "Materials",
+            //   calls it "the fully computed recipe"; another reading says the cost lives elsewhere).
+            //   It may list an item twice (critical plus optional part), so amounts are summed.
+            var cost = new Dictionary<string, int>();
+            foreach (var entry in block.Items)
+            {
+                var key = ItemId(entry.Item);
+                cost[key] = cost.GetValueOrDefault(key) + Units(entry.Amount);
+            }
+            costs[id] = cost;
         }
         return costs;
     }
+
+    /// <summary>The CubeBlockDefinition for a block id: a block's EntityCompositeDefinition Guid (what a blueprint stores), or a CubeBlockDefinition Guid.</summary>
+    private static CubeBlockDefinition? FindBlock(string id)
+    {
+        if (!Guid.TryParse(id, out var guid)) return null;
+        // VERIFIED-SIGNATURE (game 4.1.1.97): DefinitionManager : Singleton<DefinitionManager>,
+        //   bool TryGetDefinition<T : Definition>(Guid, out T); EntityCompositeDefinition.Definitions
+        //   (ImmutableArray<Definition>).
+        // UNVERIFIED: a block's composite lists its CubeBlockDefinition among Definitions (Keen's
+        //   api-cookbook.md: "eob.Definition.Definitions.OfType<CubeBlockDefinition>()").
+        var definitions = Singleton<DefinitionManager>.Instance;
+        if (definitions.TryGetDefinition<EntityCompositeDefinition>(guid, out var composite) && composite is not null)
+            return composite.Definitions.OfType<CubeBlockDefinition>().FirstOrDefault();
+        return definitions.TryGetDefinition<CubeBlockDefinition>(guid, out var block) ? block : null;
+    }
+
+    // VERIFIED-SIGNATURE (game 4.1.1.97): Definition.Guid (Guid).
+    internal static string ItemId(ItemDefinition item) => item.Guid.ToString();
+
+    // VERIFIED-SIGNATURE (game 4.1.1.97): static FixedPoint.Ceiling(FixedPoint), int FixedPoint.ToIntSafe().
+    // Components are whole units; rounding up never under-produces.
+    internal static int Units(FixedPoint amount) => FixedPoint.Ceiling(amount).ToIntSafe();
 }
 
-/// <summary>An assembler the player selected or aims at.</summary>
-internal sealed class GameAssembler(ItemConverterComponent converter, string name) : IAssemblerTarget
+/// <summary>One converter block (assembler) on the server session.</summary>
+internal sealed class GameAssembler(ItemConverterComponent converter) : IAssemblerTarget
 {
-    // Recipe id to the game's recipe object, filled by GetRecipes.
-    private readonly Dictionary<string, object> _recipes = [];
+    private Dictionary<string, ItemRecipeDefinition>? _definitions;
 
-    public string Name => name;
+    // VERIFIED-SIGNATURE (game 4.1.1.97): Component.Entity (Entity), Entity.DebugName (string).
+    public string Name => converter.Entity?.DebugName ?? "assembler";
 
-    public IReadOnlyDictionary<string, Recipe> GetRecipes()
-    {
-        var result = new Dictionary<string, Recipe>();
-        // UNVERIFIED: converter.Definition.RecipeDefinitions is a ListDictionaryReader of category to
-        //   ListReader<ItemRecipesDefinition>; each has .Recipes (ImmutableArray<ItemRecipeDefinition>); both
-        //   readers are value types. Walk is the one the engine uses for CanProduceItem.
-        //   [API] section "Item -> recipe"
-        // UNVERIFIED: ItemRecipeDefinition.Inputs / Outputs are ImmutableArray<ItemAmount>; TimeToConvert is
-        //   the per-run duration (unit and type unknown).  [API]
-        // UNVERIFIED: a stable recipe id (none read). Plan: key by the first output item id plus index.
-        // Intended: fill _recipes[id] = recipe and result[id] = new Recipe(inputs, outputs, seconds).
-        _ = _recipes;
-        throw new NotImplementedException("Map ItemRecipeDefinition to Core Recipe.");
-    }
+    /// <summary>Recipe id (recipe definition Guid) to the game's recipe.</summary>
+    internal IReadOnlyDictionary<string, ItemRecipeDefinition> Definitions => _definitions ??= ReadDefinitions();
+
+    public IReadOnlyDictionary<string, Recipe> GetRecipes() =>
+        Definitions.ToDictionary(kv => kv.Key, kv => ToCore(kv.Value));
 
     public bool TryEnqueue(string recipeId, int runs)
     {
         try
         {
-            // UNVERIFIED: ItemConverterComponent.TryEnqueueRecipe(ItemRecipeDefinition, int) is public and
-            //   returns false only when the queue is full; safe to call on the server session.  [API] "The API"
-            //   Called by [PROD] as converter.TryEnqueueRecipe(recipe, runs).
-            // return converter.TryEnqueueRecipe((ItemRecipeDefinition)_recipes[recipeId], runs);
-            _ = (converter, _recipes[recipeId], runs);
-            throw new NotImplementedException("Call TryEnqueueRecipe once ItemRecipeDefinition is wired.");
-        }
-        catch (NotImplementedException)
-        {
-            throw;
+            // VERIFIED-SIGNATURE (game 4.1.1.97): public bool ItemConverterComponent.TryEnqueueRecipe(
+            //   ItemRecipeDefinition recipe, int repeatTimes).
+            // UNVERIFIED: safe to call from the engine update queue on the server session, and false
+            //   means refused (for example a full queue). Keen's api-cookbook.md: "(engine thread)".
+            return converter.TryEnqueueRecipe(Definitions[recipeId], runs);
         }
         catch (Exception e)
         {
-            // UNVERIFIED: Log.Default.WriteLine(LogSeverity, string) exists (taken from the template's Plugin.cs).
-            //   https://github.com/CometWorks/client2-plugin-template/blob/main/ClientPlugin/Plugin.cs
             Log.Default.WriteLine(LogSeverity.Error, $"[{Plugin.Name}] enqueue failed: {e}");
             return false;
         }
     }
-}
 
-/// <summary>Finds the assembler and the grid from the session.</summary>
-internal sealed class GameAssemblerLocator : IAssemblerLocator
-{
-    public IAssemblerTarget? Find()
+    private Dictionary<string, ItemRecipeDefinition> ReadDefinitions()
     {
-        // UNVERIFIED: how to get the aimed-at or selected block's entity from the server character's
-        //   interaction provider, and entity.TryGet<ItemConverterComponent>() on it. Client entities do NOT
-        //   carry simulation components; the lookup must start from the server entity.
-        //   [INV] CollectConvertersFrom, and client-server-split.md in the same repo.
-        throw new NotImplementedException("Resolve the aimed assembler on the server session.");
+        // VERIFIED-SIGNATURE (game 4.1.1.97): ItemConverterComponent.Definition (field,
+        //   ItemConverterDefinition); ItemConverterDefinition.RecipeDefinitions is
+        //   ListDictionaryReader<ItemConverterRecipeCategoryDefinition, ItemRecipesDefinition>, an
+        //   IReadOnlyDictionary<TKey, ListReader<TValue>>; ItemRecipesDefinition.Recipes is
+        //   ImmutableArray<ItemRecipeDefinition>.
+        // UNVERIFIED: a recipe listed under two categories is the same definition (deduplicated by Guid).
+        var result = new Dictionary<string, ItemRecipeDefinition>();
+        foreach (var category in converter.Definition.RecipeDefinitions)
+            foreach (var recipes in category.Value)
+                foreach (var recipe in recipes.Recipes)
+                    result.TryAdd(recipe.Guid.ToString(), recipe);
+        return result;
+    }
+
+    // VERIFIED-SIGNATURE (game 4.1.1.97): ItemRecipeDefinition.Inputs / Outputs are
+    //   ImmutableArray<ItemAmount>; TimeToConvert is TimeSpan.
+    // UNVERIFIED: TimeToConvert is the duration of one run before SpeedMultiplier is applied.
+    private static Recipe ToCore(ItemRecipeDefinition recipe) =>
+        new(Sum(recipe.Inputs), Sum(recipe.Outputs), recipe.TimeToConvert.TotalSeconds);
+
+    private static Dictionary<string, int> Sum(IEnumerable<ItemAmount> amounts)
+    {
+        var result = new Dictionary<string, int>();
+        foreach (var a in amounts)
+        {
+            var key = GameBlockCatalog.ItemId(a.Item);
+            result[key] = result.GetValueOrDefault(key) + GameBlockCatalog.Units(a.Amount);
+        }
+        return result;
     }
 }
 
-/// <summary>Shows a toast and logs.</summary>
+/// <summary>
+/// Picks, among every converter on every grid of the server session, the one whose recipes make the
+/// most of the needed items. MVP heuristic: the aimed-at or selected block is not used yet.
+/// </summary>
+internal sealed class GameAssemblerLocator(Session server) : IAssemblerLocator
+{
+    public IAssemblerTarget? Find(IReadOnlyCollection<string> neededItems)
+    {
+        // VERIFIED-SIGNATURE (game 4.1.1.97): Session.Scene, Scene.IsCurrentThreadDCS().
+        // UNVERIFIED: GetEntitiesOfType asserts off a DCS-synchronised thread (Keen's api-cookbook.md),
+        //   and the engine update queue is such a thread outside world loading.
+        if (!server.Scene.IsCurrentThreadDCS())
+        {
+            Log.Default.WriteLine(LogSeverity.Warning, $"[{Plugin.Name}] not on a DCS thread; skipped.");
+            return null;
+        }
+
+        var needed = neededItems.ToHashSet();
+        GameAssembler? best = null;
+        var bestScore = 0;
+        // VERIFIED-SIGNATURE (game 4.1.1.97): IEnumerable<Entity> Session.GetEntitiesOfType<T : Component>();
+        //   CubeGridComponent.VisitAllBlocksWithComponent<T : Component>(Action<T> visitor, bool includeSubgrids).
+        // UNVERIFIED: GetEntitiesOfType<CubeGridComponent> lists every grid, subgrids included, so
+        //   includeSubgrids is false to visit each block once.
+        foreach (var gridEntity in server.GetEntitiesOfType<CubeGridComponent>())
+        {
+            var grid = gridEntity?.TryGet<CubeGridComponent>();
+            if (grid is null) continue;
+            grid.VisitAllBlocksWithComponent<ItemConverterComponent>(converter =>
+            {
+                var candidate = new GameAssembler(converter);
+                var score = candidate.Definitions.Values
+                    .SelectMany(r => r.Outputs)
+                    .Select(o => GameBlockCatalog.ItemId(o.Item))
+                    .Where(needed.Contains)
+                    .Distinct()
+                    .Count();
+                if (score > bestScore)
+                {
+                    best = candidate;
+                    bestScore = score;
+                }
+            }, false);
+        }
+        return best;
+    }
+}
+
+/// <summary>Logs and shows a message to the player.</summary>
 internal sealed class GameNotifier(Action<string> show) : INotifier
 {
     public void Info(string message)
     {
-        // UNVERIFIED: see HotkeyPatch for the notification API.
+        // VERIFIED-SIGNATURE (game 4.1.1.97): Log.Default (static Log), Log.WriteLine(string).
         Log.Default.WriteLine($"[{Plugin.Name}] {message}");
         show(message);
     }

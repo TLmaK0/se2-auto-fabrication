@@ -91,4 +91,61 @@ public class RecipeExpanderTests
         Assert.Empty(plan.Runs);
         Assert.Equal(3, plan.RawMaterials["Ghost"]);
     }
+
+    [Fact]
+    public void Top_level_queues_only_recipes_for_requested_items()
+    {
+        var recipes = Recipes(
+            ("Motor", R(new() { ["SteelPlate"] = 2 }, new() { ["Motor"] = 1 }, 10)),
+            ("SteelPlate", R(new() { ["Iron"] = 3 }, new() { ["SteelPlate"] = 1 })));
+
+        var plan = RecipeExpander.TopLevel(new Dictionary<string, int> { ["Motor"] = 2 }, recipes);
+
+        var run = Assert.Single(plan.Runs);
+        Assert.Equal("Motor", run.RecipeId);
+        Assert.Equal(2, run.Runs);
+        Assert.Equal(20, run.TotalSeconds);
+        Assert.Empty(plan.Unproducible);
+    }
+
+    [Fact]
+    public void Top_level_does_not_add_intermediate_demand_to_a_requested_item()
+    {
+        var recipes = Recipes(
+            ("Motor", R(new() { ["SteelPlate"] = 2 }, new() { ["Motor"] = 1 })),
+            ("SteelPlate", R(new() { ["Iron"] = 3 }, new() { ["SteelPlate"] = 4 })));
+
+        var plan = RecipeExpander.TopLevel(
+            new Dictionary<string, int> { ["Motor"] = 3, ["SteelPlate"] = 5 }, recipes);
+
+        Assert.Equal(3, plan.Runs.Single(r => r.RecipeId == "Motor").Runs);
+        Assert.Equal(2, plan.Runs.Single(r => r.RecipeId == "SteelPlate").Runs); // 5 requested, 4 per run
+    }
+
+    [Fact]
+    public void Top_level_reports_items_no_recipe_produces()
+    {
+        var recipes = Recipes(("Bolt", R(new() { ["Iron"] = 1 }, new() { ["Bolt"] = 1 })));
+
+        var plan = RecipeExpander.TopLevel(new Dictionary<string, int> { ["Ghost"] = 3, ["Bolt"] = 1 }, recipes);
+
+        Assert.Equal(new Dictionary<string, int> { ["Ghost"] = 3 }, plan.Unproducible);
+        Assert.Equal("Bolt", Assert.Single(plan.Runs).RecipeId);
+    }
+
+    [Fact]
+    public void Top_level_fails_loudly_when_two_recipes_produce_a_requested_item()
+    {
+        var recipes = Recipes(
+            ("Plate1", R(new() { ["Iron"] = 1 }, new() { ["Plate"] = 1 })),
+            ("Plate2", R(new() { ["Scrap"] = 1 }, new() { ["Plate"] = 1 })),
+            ("Other1", R(new() { ["Iron"] = 1 }, new() { ["Unused"] = 1 })),
+            ("Other2", R(new() { ["Iron"] = 1 }, new() { ["Unused"] = 1 })));
+
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            RecipeExpander.TopLevel(new Dictionary<string, int> { ["Plate"] = 1 }, recipes));
+        Assert.Contains("'Plate'", ex.Message);
+        Assert.Null(Record.Exception(() =>
+            RecipeExpander.TopLevel(new Dictionary<string, int> { ["Iron"] = 1 }, recipes)));
+    }
 }
