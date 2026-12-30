@@ -64,9 +64,11 @@ internal sealed class GameBlockCatalog : IBlockCatalog
 
             // VERIFIED-SIGNATURE (game 4.1.1.97): CubeBlockDefinition.Items is ImmutableArray<ItemAmount>;
             //   ItemAmount has fields Item (ItemDefinition) and Amount (FixedPoint).
-            // UNVERIFIED: Items is the full build cost of one block (Keen's api-cookbook.md, "Materials",
-            //   calls it "the fully computed recipe"; another reading says the cost lives elsewhere).
-            //   It may list an item twice (critical plus optional part), so amounts are summed.
+            // Items is the full build cost of one block: it is filled by ComputeRecipeAmounts (recipe
+            //   CriticalItems then OptionalItems, each multiplied by a mass-based scale), which was
+            //   recomputed offline against the game data and matched. It may list an item twice
+            //   (critical plus optional part), so amounts are summed.
+            // UNVERIFIED: values read live from a running game (only the offline recomputation was checked).
             var cost = new Dictionary<string, int>();
             foreach (var entry in block.Items)
             {
