@@ -1,4 +1,3 @@
-using HarmonyLib;
 using Keen.Game2.Client.UI.InGame;
 using Keen.Game2.Client.UI.Shared.SystemNotification;
 using Keen.VRage.Core;
@@ -11,44 +10,61 @@ using Keen.VRage.Library.Utils;
 
 namespace Se2AutoFabrication.Plugin;
 
-// Polls Ctrl+F9 once per frame on the client session. On a rising edge it reads the latest local
-// blueprint (client blueprint system), then runs the service on the engine update queue against
-// the server session.
-// Shape from CometWorks/client2-plugin-template's KeybindTestPatch.cs (MIT).
-[HarmonyPatch(typeof(Session))]
-public static class HotkeyPatch
+// Watches Ctrl+F9 through the game's public input event, the way the game's own UI does
+// (ControlHintsViewModel / InputCompositionDialogViewModel subscribe to
+// InputDeviceManager.OnBeforeProcessInput). No method patching. On a rising edge it reads the
+// latest local blueprint (client blueprint system), then runs the service on the engine update
+// queue against the server session.
+internal static class Hotkey
 {
     private static bool _wasPressed;
     private static int _busy;
 
-    // VERIFIED-SIGNATURE (game 4.1.1.97): public void Session.Update(bool doEntityLifetimeUpdates).
-    // UNVERIFIED: it runs every frame for both the client and the server session (template).
-    [HarmonyPostfix]
-    [HarmonyPatch(nameof(Session.Update), typeof(bool))]
-    public static void UpdatePostfix(Session __instance)
+    /// <summary>Handler for InputDeviceManager.OnBeforeProcessInput. Only reads key state; all game work is queued.</summary>
+    // VERIFIED-SIGNATURE (game 4.1.1.97): public event Action<InputDeviceManager>? InputDeviceManager.OnBeforeProcessInput,
+    //   raised from InputDeviceManager.ProcessInput, which GameInputProcessorComponent.ProcessInput (a
+    //   [FrameUpdateSystem.VRageInputJob] job) calls once per frame.
+    // UNVERIFIED: the thread the job runs on, so nothing here touches game state.
+    public static void OnBeforeProcessInput(InputDeviceManager devices)
     {
         try
         {
-            // VERIFIED-SIGNATURE (game 4.1.1.97): static T GameEntityExtensions.TryGet<T>(this Session).
-            // UNVERIFIED: only the client session has SessionInGameUISessionComponent (template).
-            var ui = __instance.TryGet<SessionInGameUISessionComponent>();
-            if (ui is null) return;
-
-            // VERIFIED-SIGNATURE (game 4.1.1.97): Keen.VRage.Input.IInputManager.Keyboard (IInputDevice);
+            // VERIFIED-SIGNATURE (game 4.1.1.97): IInputDevice? InputDeviceManager.Keyboard;
             //   KeyboardInputs.F9 / KeyboardInputs.Control (static DigitalInput);
             //   bool DigitalInput.IsActive(IInputDevice).
-            // UNVERIFIED: the session carries the input manager (template).
-            var keyboard = __instance.TryGet<IInputManager>()?.Keyboard;
+            var keyboard = devices.Keyboard;
             if (keyboard is null) return;
 
             var pressed = KeyboardInputs.F9.IsActive(keyboard) && KeyboardInputs.Control.IsActive(keyboard);
             if (pressed && !_wasPressed && Interlocked.Exchange(ref _busy, 1) == 0)
-                _ = StartAsync(__instance, ui);
+                OnEngine(Start);
             _wasPressed = pressed;
         }
         catch (Exception e)
         {
             Log.Default.WriteLine(LogSeverity.Error, $"[{Plugin.Name}] hotkey failed: {e}");
+        }
+    }
+
+    private static void Start()
+    {
+        try
+        {
+            // VERIFIED-SIGNATURE (game 4.1.1.97): static T GameEntityExtensions.TryGet<T>(this Session).
+            // UNVERIFIED: only the client session has SessionInGameUISessionComponent (CometWorks template).
+            var client = GameSessions.FindClient();
+            var ui = client?.TryGet<SessionInGameUISessionComponent>();
+            if (client is null || ui is null)
+            {
+                Interlocked.Exchange(ref _busy, 0);
+                return;
+            }
+            _ = StartAsync(client, ui);
+        }
+        catch (Exception e)
+        {
+            Interlocked.Exchange(ref _busy, 0);
+            Log.Default.WriteLine(LogSeverity.Error, $"[{Plugin.Name}] hotkey start failed: {e}");
         }
     }
 
@@ -70,7 +86,7 @@ public static class HotkeyPatch
                 return;
             }
 
-            var blueprint = await GameBlueprints.LoadLatestAsync(blueprints, client);
+            var blueprint = await GameBlueprints.LoadLatestAsync(blueprints);
             if (blueprint is null)
             {
                 notifier.Info("No local blueprint could be read; nothing queued.");
@@ -90,7 +106,7 @@ public static class HotkeyPatch
     }
 
     // VERIFIED-SIGNATURE (game 4.1.1.97): ContinuationQueue VRageCore.UpdateQueue,
-    //   void ContinuationQueue.Enqueue(Action).
+    //   void ContinuationQueue.Enqueue(Action). Keen's plugin template uses it for engine-thread work.
     private static void OnEngine(Action action) => Singleton<VRageCore>.Instance.UpdateQueue.Enqueue(action);
 
     private static void RunOnce(IBlueprintSource blueprint, INotifier notifier)

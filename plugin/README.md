@@ -18,8 +18,8 @@ the first `PropertyGroup` of `Directory.Build.props` into `Directory.Build.props
 Without either, the default Steam location is tried. Set `DeployDir` to copy the output after each
 build.
 
-The output folder holds `Se2AutoFabrication.dll`, `Se2AutoFabrication.Core.dll` and `0Harmony.dll`;
-keep the three together.
+The output folder holds `Se2AutoFabrication.dll` and `Se2AutoFabrication.Core.dll`; keep the two
+together. The plugin uses only the game's public API: no Harmony, no method patching, no reflection.
 
 ## Load
 
@@ -49,7 +49,8 @@ them.
 ## Blueprint
 
 Ctrl+F9 reads the **most recently edited local blueprint** through the game's own blueprint
-system (`IBlueprints.EnumerateAllAsync`, then `Blueprint.TryLoadGridAsync`). There is no picker yet.
+system (`IBlueprints.EnumerateAllAsync`, then `Blueprint.TryLoadGridAsync`, with the blueprint system
+component as the task lifetime, as the game itself does). There is no picker yet.
 Blocks are the children of each root grid's `HierarchyComponentObjectBuilder` that carry a
 `CubeBlockObjectBuilder`, keyed by their `EntityCompositeDefinition` Guid. A headless probe that
 used the game's serializer counted this walk correctly on a real blueprint (81 blocks, matching its
@@ -61,8 +62,9 @@ metadata). The in-game path has not been run. Anything else can feed the service
 - `Abstractions.cs`, `FabricationService.cs`: game-free. Logic lives in `Se2AutoFabrication.Core`.
 - `GameBlueprints.cs`: finds the blueprint service, loads the latest blueprint, counts its blocks.
 - `GameAdapter.cs`: the game calls (sessions, block costs, recipes, enqueue, assembler choice).
-- `HotkeyPatch.cs`: Harmony postfix on `Session.Update` polling Ctrl+F9 on the client session.
-- `Plugin.cs`: `IPlugin` entry point; patches once the engine exists.
+- `Hotkey.cs`: watches Ctrl+F9 through the game's public `InputDeviceManager.OnBeforeProcessInput`
+  event (the game's own UI subscribes to it the same way) and queues the work on the engine thread.
+- `Plugin.cs`: `IPlugin` entry point; subscribes the hotkey once the engine exists.
 
 Every game call is marked `// VERIFIED-SIGNATURE (game 4.1.1.97)` when its signature was read from
 the game assemblies' metadata, or `// UNVERIFIED:` for a behaviour or threading assumption nobody
@@ -72,7 +74,7 @@ has checked in game. A verified signature says nothing about runtime behaviour.
 
 Entry point, project file and session lookup follow
 [KeenSoftwareHouse/Se2PrototypeHubandSkill](https://github.com/KeenSoftwareHouse/Se2PrototypeHubandSkill)
-(MIT). The hotkey patch follows
+(MIT). The client UI lookup follows
 [CometWorks/client2-plugin-template](https://github.com/CometWorks/client2-plugin-template) (MIT).
 API leads come from [viligante8/SpaceEngineers2BuildPlanner](https://github.com/viligante8/SpaceEngineers2BuildPlanner)
 (MIT). No code was copied beyond short usage patterns.

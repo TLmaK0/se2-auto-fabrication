@@ -10,8 +10,6 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>Se2AutoFabrication</AssemblyName>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <!-- Copies 0Harmony.dll next to the plugin; the game resolves dependencies from the plugin's folder. -->
-    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     <!-- Game2.Client defines its own AsyncVoidMethodBuilder (Keen's template suppresses the same). -->
     <NoWarn>$(NoWarn);CS1685</NoWarn>
     <!-- Keep local paths out of the DLL. -->
@@ -26,11 +24,10 @@
 
   <!-- Optional: copy the plugin and its dependencies to DeployDir after each build. -->
   <Target Name="DeployPlugin" AfterTargets="Build" Condition="'$(DeployDir)' != ''">
-    <Copy SourceFiles="$(TargetPath);$(OutDir)Se2AutoFabrication.Core.dll;$(OutDir)0Harmony.dll" DestinationFolder="$(DeployDir)" Retries="0" />
+    <Copy SourceFiles="$(TargetPath);$(OutDir)Se2AutoFabrication.Core.dll" DestinationFolder="$(DeployDir)" Retries="0" />
   </Target>
 
   <ItemGroup>
-    <PackageReference Include="Lib.Harmony" Version="2.3.6" />
     <ProjectReference Include="..\..\src\Se2AutoFabrication.Core\Se2AutoFabrication.Core.csproj" />
   </ItemGroup>
 
