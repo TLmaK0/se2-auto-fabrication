@@ -57,6 +57,7 @@ public sealed class FabricationService(
         if (check.Missing.Count == 0)
             return Done($"Nothing missing for {name} on '{where}'; nothing queued. Already have or queued: {covered}.", null, []);
 
+        var names = BlockNames.Distinct(converters.Select(c => c.Name).ToList());
         var recipes = converters.Select(c => c.GetRecipes()).ToList();
         var freeSlots = converters.Select(c => c.FreeQueueSlots).ToList();
         var assignment = ConverterChoice.Assign(check.Missing, recipes, items.IsRawMaterial, freeSlots, search.Preferred);
@@ -92,9 +93,9 @@ public sealed class FabricationService(
                     foreach (var (item, amount) in ItemList.MadeBy(recipes[i][run.RecipeId], assignment.ItemsPerConverter[i]))
                         refusedHere[item] = amount;
             }
-            if (count > 0) queued.Add($"{count} on {converter.Name}");
+            if (count > 0) queued.Add($"{count} on {names[i]}");
             if (refusedHere.Count > 0)
-                refused.Add($"{ItemList.Format(refusedHere, items.DisplayName)} by {converter.Name} (queue full)");
+                refused.Add($"{ItemList.Format(refusedHere, items.DisplayName)} by {names[i]} (queue full)");
             total += count;
         }
 

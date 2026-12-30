@@ -3,6 +3,7 @@ using Keen.Game2.Game.SessionComponents;
 using Keen.Game2.Simulation.GameSystems.Ownership;
 using Keen.Game2.Simulation.GameSystems.Physicss;
 using Keen.Game2.Simulation.RuntimeSystems.CoreScenes;
+using Keen.Game2.Simulation.Utils;
 using Keen.Game2.Simulation.WorldObjects.CubeBlocks;
 using Keen.Game2.Simulation.WorldObjects.CubeBlocks.Production.ItemConverters;
 using Keen.Game2.Simulation.WorldObjects.Characters;
@@ -212,8 +213,27 @@ internal sealed class GameConverter(ItemConverterComponent converter) : IConvert
 {
     private Dictionary<string, ItemRecipeDefinition>? _definitions;
 
-    // VERIFIED-SIGNATURE (game 4.1.1.97): Component.Entity (Entity), Entity.DebugName (string).
-    public string Name => converter.Entity?.DebugName ?? "converter";
+    /// <summary>The name the game's production screen shows for this block, e.g. "Assembler 5 m".</summary>
+    // VERIFIED-SIGNATURE (game 4.1.1.97): Component.Entity (Entity), Entity.DebugName (string), static
+    //   string? GameEntityExtensions.TryGetLocalizedDisplayName(this Entity, Func<string, string?>? filter = null)
+    //   (Keen.Game2.Simulation.Utils), which evaluates the entity's IDisplayNameProvider.DisplayName.
+    // Read from the game assemblies (4.1.1.97): the production screen lists blocks with
+    //   entity.GetLocalizedDisplayName() (ProductionListItemModelImpl) and follows
+    //   FunctionalBlockComponent.DisplayNameProperty. FunctionalBlockComponent (an IDisplayNameProvider)
+    //   keeps the name saved with the block, or its definition's LocalizableBlockTypeDisplayName when
+    //   that is blank, so a block's custom name, when it has one, wins over its type name.
+    // Seen in game 4.1.1.97 through the dev bridge: "Smelter 2.5 m", "Assembler 5 m", "Refinery 7.5 m",
+    //   "Fabricator 10 m" and "Gearforge 2.5 m" (with a no-break space before "m"), where DebugName
+    //   was e.g. "Smelter250_ServerComposition".
+    // UNVERIFIED: a block renamed by the player (no renamed block was seen).
+    public string Name
+    {
+        get
+        {
+            var name = converter.Entity?.TryGetLocalizedDisplayName();
+            return string.IsNullOrWhiteSpace(name) ? converter.Entity?.DebugName ?? "converter" : name;
+        }
+    }
 
     /// <summary>Recipe id (recipe definition Guid) to the game's recipe.</summary>
     internal IReadOnlyDictionary<string, ItemRecipeDefinition> Definitions => _definitions ??= ReadDefinitions();
