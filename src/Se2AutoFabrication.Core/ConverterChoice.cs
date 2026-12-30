@@ -2,11 +2,13 @@ namespace Se2AutoFabrication.Core;
 
 /// <summary>
 /// Which items each converter gets, index-aligned with the converters passed to
-/// <see cref="ConverterChoice.Assign"/>, and the needed items no converter can make.
+/// <see cref="ConverterChoice.Assign"/>, the needed items no converter can make, and the needed items
+/// some converter can make but none of those has a free queue slot for.
 /// </summary>
 public sealed record ConverterAssignment(
     IReadOnlyList<Dictionary<string, int>> ItemsPerConverter,
-    Dictionary<string, int> Unmakeable);
+    Dictionary<string, int> Unmakeable,
+    Dictionary<string, int> NoQueueSpace);
 
 /// <summary>Splits needed items across converters by what each can make. Game-independent.</summary>
 public static class ConverterChoice
@@ -23,16 +25,27 @@ public static class ConverterChoice
     /// Gives each needed item to one converter that can make it. Assemblers come first; a smelter or
     /// refinery gets an item only when no assembler can make it. Among converters of the same kind, the
     /// one that can make the most of the needed items wins (so an order stays together), then the
-    /// first in the list.
+    /// first in the list. A converter with no free queue slot left is skipped; each recipe a converter
+    /// is given takes one slot, and items made by the same recipe share it.
     /// </summary>
     /// <param name="totals">Item id to amount needed. Non-positive amounts are ignored.</param>
     /// <param name="converters">Each converter's recipes, recipe id to recipe.</param>
     /// <param name="isRawMaterial">True for an item id that is a raw material.</param>
+    /// <param name="freeSlots">
+    /// Free queue slots per converter, index-aligned with <paramref name="converters"/>; null means
+    /// unlimited. Items are then placed in item id order, so the outcome does not depend on input order.
+    /// </param>
+    /// <exception cref="ArgumentException"><paramref name="freeSlots"/> does not match the converters.</exception>
     public static ConverterAssignment Assign(
         IReadOnlyDictionary<string, int> totals,
         IReadOnlyList<IReadOnlyDictionary<string, Recipe>> converters,
-        Func<string, bool> isRawMaterial)
+        Func<string, bool> isRawMaterial,
+        IReadOnlyList<int>? freeSlots = null)
     {
+        if (freeSlots is not null && freeSlots.Count != converters.Count)
+            throw new ArgumentException(
+                $"{freeSlots.Count} free slot count(s) for {converters.Count} converter(s).", nameof(freeSlots));
+
         var needed = totals.Where(kv => kv.Value > 0).ToDictionary(kv => kv.Key, kv => kv.Value);
         var makes = converters
             .Select(recipes => recipes.Values
@@ -44,18 +57,40 @@ public static class ConverterChoice
 
         var perConverter = converters.Select(_ => new Dictionary<string, int>()).ToList();
         var unmakeable = new Dictionary<string, int>();
-        foreach (var (item, amount) in needed)
+        var noQueueSpace = new Dictionary<string, int>();
+        var usedRecipes = converters.Select(_ => new HashSet<string>()).ToList();
+        foreach (var (item, amount) in needed.OrderBy(kv => kv.Key, StringComparer.Ordinal))
         {
             var best = -1;
+            var anyMaker = false;
             for (var i = 0; i < converters.Count; i++)
             {
                 if (!makes[i].Contains(item)) continue;
+                anyMaker = true;
+                if (!HasRoom(i, item)) continue;
                 if (best < 0 || Better(i, best)) best = i;
             }
-            if (best < 0) unmakeable[item] = amount;
-            else perConverter[best][item] = amount;
+            if (best >= 0)
+            {
+                perConverter[best][item] = amount;
+                usedRecipes[best].Add(RecipeFor(best, item));
+            }
+            else if (anyMaker) noQueueSpace[item] = amount;
+            else unmakeable[item] = amount;
         }
-        return new ConverterAssignment(perConverter, unmakeable);
+        return new ConverterAssignment(perConverter, unmakeable, noQueueSpace);
+
+        string RecipeFor(int converter, string item) =>
+            converters[converter]
+                .Where(kv => kv.Value.Outputs.TryGetValue(item, out var n) && n > 0)
+                .Select(kv => kv.Key)
+                .OrderBy(id => id, StringComparer.Ordinal)
+                .First();
+
+        bool HasRoom(int converter, string item) =>
+            freeSlots is null
+            || usedRecipes[converter].Contains(RecipeFor(converter, item))
+            || usedRecipes[converter].Count < freeSlots[converter];
 
         bool Better(int a, int b) =>
             isAssembler[a] != isAssembler[b] ? isAssembler[a] : coverage[a] > coverage[b];

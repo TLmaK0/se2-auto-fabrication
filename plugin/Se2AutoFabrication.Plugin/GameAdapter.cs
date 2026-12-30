@@ -160,14 +160,34 @@ internal sealed class GameConverter(ItemConverterComponent converter) : IConvert
     public IReadOnlyDictionary<string, Recipe> GetRecipes() =>
         Definitions.ToDictionary(kv => kv.Key, kv => ToCore(kv.Value));
 
+    public int FreeQueueSlots
+    {
+        get
+        {
+            // VERIFIED-SIGNATURE (game 4.1.1.97): ItemConverterDefinition.MaxQueueSize (int);
+            //   Component.Data (DEntityContext); bool DEntityContext.TryGet<T>(out T);
+            //   ItemConverterComponent.ConversionQueueData.ConversionQueue (Buffer<ConversionQueueItem>).
+            // Read from the game assemblies (4.1.1.97): TryEnqueueRecipe returns false only when
+            //   ConversionQueue.Count >= Definition.MaxQueueSize and the recipe cannot join the last
+            //   entry (same recipe, no requester). The recipe being crafted is not in ConversionQueue.
+            // Seen in game 4.1.1.97 through the dev bridge: MaxQueueSize is 10 on a Smelter250 and
+            //   20 on an Assembler500.
+            var used = converter.Data.TryGet<ItemConverterComponent.ConversionQueueData>(out var queue)
+                ? queue.ConversionQueue.Count
+                : 0;
+            return Math.Max(0, converter.Definition.MaxQueueSize - used);
+        }
+    }
+
     public bool TryEnqueue(string recipeId, int runs)
     {
         try
         {
             // VERIFIED-SIGNATURE (game 4.1.1.97): public bool ItemConverterComponent.TryEnqueueRecipe(
             //   ItemRecipeDefinition recipe, int repeatTimes).
-            // UNVERIFIED: safe to call from the engine update queue on the server session, and false
-            //   means refused (for example a full queue). Keen's api-cookbook.md: "(engine thread)".
+            // Read from the game assemblies (4.1.1.97): false only when the queue is full (see FreeQueueSlots).
+            // UNVERIFIED: safe to call from the engine update queue on the server session.
+            //   Keen's api-cookbook.md: "(engine thread)".
             return converter.TryEnqueueRecipe(Definitions[recipeId], runs);
         }
         catch (Exception e)

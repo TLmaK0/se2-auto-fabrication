@@ -114,4 +114,66 @@ public class ConverterChoiceTests
         Assert.Empty(result.ItemsPerConverter[0]);
         Assert.Empty(result.Unmakeable);
     }
+    // Game 4.1.1.97: ItemConverterComponent.TryEnqueueRecipe returns false only when the queue already
+    // holds Definition.MaxQueueSize entries (10 on a Smelter250) and the new recipe cannot join the last one.
+    [Fact]
+    public void A_converter_with_a_full_queue_is_skipped_for_one_that_has_room()
+    {
+        var smelterToo = new Dictionary<string, Recipe>(Smelter) { ["SmeltCompressor"] = R("IronOre", "Compressor") };
+
+        var result = ConverterChoice.Assign(
+            new Dictionary<string, int> { ["Compressor"] = 3 }, [smelterToo, Assembler], IsOre, freeSlots: [5, 0]);
+
+        Assert.Equal(new Dictionary<string, int> { ["Compressor"] = 3 }, result.ItemsPerConverter[0]);
+        Assert.Empty(result.ItemsPerConverter[1]);
+        Assert.Empty(result.NoQueueSpace);
+    }
+
+    [Fact]
+    public void Items_beyond_the_free_slots_are_reported_as_having_no_queue_space()
+    {
+        var result = ConverterChoice.Assign(
+            new Dictionary<string, int> { ["SteelPlate"] = 10, ["Motor"] = 2, ["Wire"] = 7 },
+            [Smelter], IsOre, freeSlots: [2]);
+
+        Assert.Equal(2, result.ItemsPerConverter[0].Count);
+        Assert.Single(result.NoQueueSpace);
+        Assert.Empty(result.Unmakeable);
+        var all = result.ItemsPerConverter[0].Concat(result.NoQueueSpace).ToDictionary(kv => kv.Key, kv => kv.Value);
+        Assert.Equal(new Dictionary<string, int> { ["SteelPlate"] = 10, ["Motor"] = 2, ["Wire"] = 7 }, all);
+    }
+
+    [Fact]
+    public void Items_made_by_the_same_recipe_share_one_queue_slot()
+    {
+        var both = new Dictionary<string, Recipe>
+        {
+            ["SmeltPlateAndTube"] = new(
+                new Dictionary<string, int> { ["IronOre"] = 1 },
+                new Dictionary<string, int> { ["SteelPlate"] = 1, ["SteelTube"] = 1 }),
+        };
+
+        var result = ConverterChoice.Assign(
+            new Dictionary<string, int> { ["SteelPlate"] = 4, ["SteelTube"] = 4 }, [both], IsOre, freeSlots: [1]);
+
+        Assert.Equal(2, result.ItemsPerConverter[0].Count);
+        Assert.Empty(result.NoQueueSpace);
+    }
+
+    [Fact]
+    public void Without_free_slot_counts_every_converter_has_room()
+    {
+        var result = ConverterChoice.Assign(
+            new Dictionary<string, int> { ["SteelPlate"] = 1, ["Motor"] = 1, ["Wire"] = 1 }, [Smelter], IsOre);
+
+        Assert.Equal(3, result.ItemsPerConverter[0].Count);
+        Assert.Empty(result.NoQueueSpace);
+    }
+
+    [Fact]
+    public void Free_slot_counts_must_match_the_converters()
+    {
+        Assert.Throws<ArgumentException>(() => ConverterChoice.Assign(
+            new Dictionary<string, int> { ["Wire"] = 1 }, [Smelter], IsOre, freeSlots: [1, 1]));
+    }
 }

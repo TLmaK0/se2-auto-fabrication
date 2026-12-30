@@ -46,14 +46,19 @@ public sealed class FabricationService(
             return Done(search.WhyNone ?? "No production block found; nothing queued.", null, []);
 
         var recipes = converters.Select(c => c.GetRecipes()).ToList();
-        var assignment = ConverterChoice.Assign(totals, recipes, items.IsRawMaterial);
+        var freeSlots = converters.Select(c => c.FreeQueueSlots).ToList();
+        var assignment = ConverterChoice.Assign(totals, recipes, items.IsRawMaterial, freeSlots);
 
-        var plans = new List<(IConverterTarget Converter, TopLevelPlan Plan)>();
+        var plans = new List<int>();
+        var plan = new TopLevelPlan[converters.Count];
         try
         {
             for (var i = 0; i < converters.Count; i++)
                 if (assignment.ItemsPerConverter[i].Count > 0)
-                    plans.Add((converters[i], RecipeExpander.TopLevel(assignment.ItemsPerConverter[i], recipes[i])));
+                {
+                    plan[i] = RecipeExpander.TopLevel(assignment.ItemsPerConverter[i], recipes[i]);
+                    plans.Add(i);
+                }
         }
         catch (InvalidOperationException e)
         {
@@ -63,26 +68,31 @@ public sealed class FabricationService(
         var refused = new List<string>();
         var queued = new List<string>();
         var total = 0;
-        foreach (var (converter, plan) in plans)
+        foreach (var i in plans)
         {
+            var converter = converters[i];
             var count = 0;
-            foreach (var run in plan.Runs.Where(r => r.Runs > 0))
+            var refusedHere = new Dictionary<string, int>();
+            foreach (var run in plan[i].Runs.Where(r => r.Runs > 0))
             {
                 if (converter.TryEnqueue(run.RecipeId, run.Runs)) count++;
-                else refused.Add(run.RecipeId);
+                else
+                    foreach (var (item, amount) in ItemList.MadeBy(recipes[i][run.RecipeId], assignment.ItemsPerConverter[i]))
+                        refusedHere[item] = amount;
             }
             if (count > 0) queued.Add($"{count} on {converter.Name}");
+            if (refusedHere.Count > 0)
+                refused.Add($"{ItemList.Format(refusedHere, items.DisplayName)} by {converter.Name} (queue full)");
             total += count;
         }
 
-        var unmakeable = assignment.Unmakeable
-            .Select(kv => $"{items.DisplayName(kv.Key)} x{kv.Value}")
-            .OrderBy(s => s, StringComparer.Ordinal)
-            .ToList();
+        var unmakeable = ItemList.Format(assignment.Unmakeable, items.DisplayName);
+        var noSpace = ItemList.Format(assignment.NoQueueSpace, items.DisplayName);
         var message = $"Queued {total} recipe(s) for {blueprint.Name}"
             + (queued.Count > 0 ? $": {string.Join(", ", queued)}." : ".")
-            + (refused.Count > 0 ? $" Refused: {string.Join(", ", refused)}." : "")
-            + (unmakeable.Count > 0 ? $" No production block can make: {string.Join(", ", unmakeable)}." : "");
+            + (refused.Count > 0 ? $" Refused: {string.Join("; ", refused)}." : "")
+            + (noSpace.Length > 0 ? $" Not queued, every block that makes them has a full queue: {noSpace}." : "")
+            + (unmakeable.Length > 0 ? $" No production block can make: {unmakeable}." : "");
         return Done(message, assignment, refused);
     }
 
