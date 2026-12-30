@@ -20,6 +20,11 @@ the way Keen's prototype-plugin docs do. **No hacks**: no Harmony or any runtime
 reflection into private/internal members, no IL tricks. If something cannot be done that way, it is
 not done; report what is missing instead.
 
+**Exception: `devtools/`** (owner, 2026-12-30). The development-only tools there (`Se2DevBridge` and
+its MCP server) are **not** part of the plugin, never ship to players, and may use full reflection
+(including non-public members) on the running game. They do not depend on the auto-fabrication
+plugin, and the plugin must never depend on them. They will move to their own repo later.
+
 **Out on purpose:** TO FILL IN. What is left out is not a gap and is never counted as one.
 
 ## How work starts here: epics up to the MVP, and always iterative
