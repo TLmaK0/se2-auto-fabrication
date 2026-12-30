@@ -49,10 +49,13 @@ public interface IConverterTarget
     bool TryEnqueue(string recipeId, int runs);
 }
 
-/// <summary>Lists the converters that may receive the queue. Empty when there is none.</summary>
+/// <summary>The converters that may receive the queue, and, when there is none, why (shown to the player).</summary>
+public sealed record ConverterSearch(IReadOnlyList<IConverterTarget> Converters, string? WhyNone = null);
+
+/// <summary>Lists the converters that may receive the queue.</summary>
 public interface IConverterLocator
 {
-    IReadOnlyList<IConverterTarget> FindAll();
+    ConverterSearch FindAll();
 }
 
 /// <summary>Player-visible feedback.</summary>

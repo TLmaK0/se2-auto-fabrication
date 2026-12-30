@@ -40,9 +40,10 @@ public sealed class FabricationService(
             return Done($"Cannot read blueprint {blueprint.Name}: {e.Message}", null, []);
         }
 
-        var converters = locator.FindAll();
+        var search = locator.FindAll();
+        var converters = search.Converters;
         if (converters.Count == 0)
-            return Done("No production block found.", null, []);
+            return Done(search.WhyNone ?? "No production block found; nothing queued.", null, []);
 
         var recipes = converters.Select(c => c.GetRecipes()).ToList();
         var assignment = ConverterChoice.Assign(totals, recipes, items.IsRawMaterial);
