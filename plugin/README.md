@@ -33,7 +33,9 @@ SpaceEngineers2.exe "-plugins:<full path>\Se2AutoFabrication.dll"
 ```
 
 (Or put `"-plugins:..."` in the Steam launch options.) In a single-player world, press **Ctrl+F9**
-once to memorize what to build, and again, aiming at your grid, to queue it (see below).
+once to memorize what to build, and again, aiming at your grid, to queue it (see below). Press
+**Ctrl+F10** aiming at a ship of yours docked to the base to move the memorized target's components
+into it (see "Ctrl+F10: load a ship").
 
 ## What it does (MVP)
 
@@ -101,6 +103,39 @@ finished (no blocks left in it); the message says so. Aiming at a real grid with
 says to memorize something first; aiming at nothing says what to do next. There is no "last placed"
 fallback: memorizing replaces it.
 
+## Ctrl+F10: load a ship
+
+`HotkeyFlow.PressTransfer` decides: nothing memorized, or aiming at nothing, gets a message; aiming at
+a real grid with something memorized moves its components there (`GameShipTransfer.cs`, on the server
+engine thread through the same update queue as fabrication). The memory is kept.
+
+1. What the memorized target needs now is recomputed as for fabrication (`RemainingWork.Needed`).
+2. Only a grid the player owns is loaded (`PlayerGrids.ForAimed`); the sources are the other grids
+   connected to it that the player owns too.
+3. **Targets**: the inventories of the blocks on the aimed grid only (not docked grids), except
+   production blocks' input and output inventories. What the ship already holds (every inventory on
+   the aimed grid but production inputs) is subtracted (`ShipTransfer.Wanted`).
+4. **Sources**: for each target and item,
+   `ConveyorSystemComponent.IterateReachableInventories(target, item, followEdgeDirection: false, mustContainTheItem: true)`,
+   exactly as the game's `InventorySystemComponent.PullAsync` finds what to pull, kept only when on a
+   source grid and allowed by every `IItemRequestModifier` on the block (`CanPullFrom`, the check
+   `PullAsync` makes). A production block's **input** inventory is never a source: its items are
+   about to be consumed, and taking them would starve a running recipe (the converter itself blocks
+   pulling its recipe's ingredients). Cargo-like inventories come first, production **output**
+   inventories after them: both hold finished goods nobody is waiting on.
+5. **Move**: `InventoryComponent.TransferByDef(target, item, null, amount, allowPartial: true)`,
+   which returns what moved. `ShipTransfer.Move` in Core (tested without the game) asks each source
+   for no more than is still wanted, moves on to the next target when one is full, and splits what
+   did not arrive into "Missing in base" (no reachable source has it) and "No room" (a source has it
+   but it did not fit).
+
+No transfer is ever made between inventories the conveyor system does not join. If none of the
+ship's inventories reaches an inventory on another grid of the player's, the message says the ship
+is not connected and nothing is moved.
+
+**Not run in game yet**: every signature was read from the game assemblies' metadata (4.1.1.97) and
+the behaviour from the decompiled game code.
+
 ### Reading the targets
 
 - **Aimed projection**, on the server session: `InteractedEntity` when it carries a
@@ -137,7 +172,8 @@ metadata), and the in-game path has since run (see the top of this file). Anythi
 - `AimedProjectionReader.cs`: the projection aimed at, and what a memorized one still lacks.
 - `HeldBlueprintReader.cs`, `BlueprintScreenReader.cs`: the memorizable targets (`BuildTarget`), the blueprint held for placement, and the one selected in the blueprint screen.
 - `GameAdapter.cs`: the game calls (sessions, the local character, the aimed grid, block costs, item types and names, recipes, enqueue, the target grids and their converters).
-- `Hotkey.cs`: watches Ctrl+F9 through the game's public `InputDeviceManager.OnBeforeProcessInput`
+- `GameShipTransfer.cs`: Ctrl+F10, the ship's and the base's inventories, conveyor reachability and the transfer.
+- `Hotkey.cs`: watches Ctrl+F9 and Ctrl+F10 through the game's public `InputDeviceManager.OnBeforeProcessInput`
   event (the game's own UI subscribes to it the same way), feeds `HotkeyFlow` on the engine thread and runs its decision.
 - `Plugin.cs`: `IPlugin` entry point; subscribes the hotkey once the engine exists.
 

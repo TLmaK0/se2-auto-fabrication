@@ -17,7 +17,7 @@ public enum TargetKind
 public sealed record MemorizedTarget<T>(TargetKind Kind, T Target)
     where T : class;
 
-/// <summary>What one press of Ctrl+F9 does.</summary>
+/// <summary>What one press of Ctrl+F9 or Ctrl+F10 does.</summary>
 public enum HotkeyStep
 {
     /// <summary>Step 1: remember <see cref="HotkeyDecision{T, TGrid}.Target"/> as what to build.</summary>
@@ -26,7 +26,10 @@ public enum HotkeyStep
     /// <summary>Step 2: queue what the memorized target lacks now, on <see cref="HotkeyDecision{T, TGrid}.Grid"/>.</summary>
     Fabricate,
 
-    /// <summary>Neither: show <see cref="HotkeyDecision{T, TGrid}.Message"/>.</summary>
+    /// <summary>Ctrl+F10: move what the memorized target needs now into the ship <see cref="HotkeyDecision{T, TGrid}.Grid"/>.</summary>
+    Transfer,
+
+    /// <summary>None of these: show <see cref="HotkeyDecision{T, TGrid}.Message"/>.</summary>
     Explain,
 }
 
@@ -39,7 +42,7 @@ public sealed record HotkeyContext<T, TGrid>(T? AimedProjection, T? HeldBlueprin
     where T : class
     where TGrid : class;
 
-/// <summary>The outcome of one press. Target is set for Memorize and Fabricate, Grid for Fabricate, Message for Explain.</summary>
+/// <summary>The outcome of one press. Target is set for Memorize, Fabricate and Transfer, Grid for Fabricate and Transfer, Message for Explain.</summary>
 public sealed record HotkeyDecision<T, TGrid>(HotkeyStep Step, MemorizedTarget<T>? Target, TGrid? Grid, string? Message)
     where T : class
     where TGrid : class;
@@ -107,6 +110,21 @@ public sealed class HotkeyFlow<TSession, T, TGrid>(Func<T, string> nameOf)
             : HotkeyMessages.HowToStart);
     }
 
+    /// <summary>
+    /// One press of Ctrl+F10 in <paramref name="session"/>, aiming at <paramref name="aimedGrid"/> (null
+    /// when none): moves what is memorized into that ship. It never memorizes, and keeps the memory, so
+    /// a second press moves only what is still missing.
+    /// </summary>
+    public HotkeyDecision<T, TGrid> PressTransfer(TSession? session, TGrid? aimedGrid)
+    {
+        Observe(session);
+        if (session is null) return Explain(HotkeyMessages.HowToStart);
+        if (_memorized is not { } target) return Explain(HotkeyMessages.NothingMemorizedToMove);
+        return aimedGrid is null
+            ? Explain(HotkeyMessages.AimAtShip(nameOf(target.Target), target.Kind))
+            : new HotkeyDecision<T, TGrid>(HotkeyStep.Transfer, target, aimedGrid, null);
+    }
+
     private static HotkeyDecision<T, TGrid> Explain(string message) => new(HotkeyStep.Explain, null, null, message);
 }
 
@@ -119,6 +137,9 @@ public static class HotkeyMessages
     public const string NothingMemorized =
         "Nothing memorized: aim at a projection or hold a blueprint and press Ctrl+F9 first.";
 
+    public const string NothingMemorizedToMove =
+        "Nothing memorized: aim at a projection or hold a blueprint and press Ctrl+F9 first, then aim at a ship and press Ctrl+F10.";
+
     /// <summary>"projection" or "blueprint".</summary>
     public static string Word(TargetKind kind) => kind == TargetKind.Projection ? "projection" : "blueprint";
 
@@ -127,6 +148,18 @@ public static class HotkeyMessages
 
     public static string AimWhereToBuild(string name, TargetKind kind) =>
         $"'{name}' ({Word(kind)}) is memorized: aim at a grid of yours or a production block where to build it and press Ctrl+F9.";
+
+    public static string AimAtShip(string name, TargetKind kind) =>
+        $"'{name}' ({Word(kind)}) is memorized: aim at a ship of yours connected to your base and press Ctrl+F10 to move its components into it.";
+
+    public static string NotYours(string grid) => $"'{grid}' is not yours; nothing moved.";
+
+    public static string NotConnected(string ship) =>
+        $"'{ship}' is not connected to any other grid of yours by conveyor (dock it with a connector); nothing moved.";
+
+    public static string NoInventory(string ship) => $"'{ship}' has no inventory on a conveyor to receive components; nothing moved.";
+
+    public static string AlreadyLoaded(string ship, string name) => $"'{ship}' already holds everything '{name}' needs; nothing moved.";
 
     public static string ProjectionGone(string name) =>
         $"The memorized projection '{name}' no longer exists; forgotten. {HowToStart}";

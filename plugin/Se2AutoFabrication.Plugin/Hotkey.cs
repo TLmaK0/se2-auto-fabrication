@@ -20,10 +20,14 @@ namespace Se2AutoFabrication.Plugin;
 //      one selected in the terminal blueprint tab (BlueprintScreenReader). Only a reference is kept.
 //   2. FABRICATE: aiming at a real grid or a production block of theirs, what the memorized target
 //      lacks now is queued on that grid and the grids connected to it (FabricationService).
-// The memory outlives a fabrication and is forgotten when the session changes.
+// Ctrl+F10, with something memorized and aiming at a ship of theirs, moves what the memorized target
+// needs now, minus what the ship holds, from the inventories the ship reaches by conveyor into the ship
+// (GameShipTransfer).
+// The memory outlives a fabrication or a move and is forgotten when the session changes.
 internal static class Hotkey
 {
     private static bool _wasPressed;
+    private static bool _wasTransferPressed;
     private static int _busy;
 
     // Engine thread only (Start runs on the update queue, and every continuation is queued back there).
@@ -39,15 +43,21 @@ internal static class Hotkey
         try
         {
             // VERIFIED-SIGNATURE (game 4.1.1.97): IInputDevice? InputDeviceManager.Keyboard;
-            //   KeyboardInputs.F9 / KeyboardInputs.Control (static DigitalInput);
+            //   KeyboardInputs.F9 / KeyboardInputs.F10 / KeyboardInputs.Control (static DigitalInput);
             //   bool DigitalInput.IsActive(IInputDevice).
             var keyboard = devices.Keyboard;
             if (keyboard is null) return;
 
-            var pressed = KeyboardInputs.F9.IsActive(keyboard) && KeyboardInputs.Control.IsActive(keyboard);
+            var control = KeyboardInputs.Control.IsActive(keyboard);
+            var pressed = control && KeyboardInputs.F9.IsActive(keyboard);
             if (pressed && !_wasPressed && Interlocked.Exchange(ref _busy, 1) == 0)
                 OnEngine(Start);
             _wasPressed = pressed;
+
+            var transfer = control && KeyboardInputs.F10.IsActive(keyboard);
+            if (transfer && !_wasTransferPressed && Interlocked.Exchange(ref _busy, 1) == 0)
+                OnEngine(StartTransfer);
+            _wasTransferPressed = transfer;
         }
         catch (Exception e)
         {
@@ -107,6 +117,48 @@ internal static class Hotkey
         catch (Exception e)
         {
             Log.Default.WriteLine(LogSeverity.Error, $"[{Plugin.Name}] hotkey start failed: {e}");
+        }
+        finally
+        {
+            if (!handedOff) Interlocked.Exchange(ref _busy, 0);
+        }
+    }
+
+    /// <summary>Ctrl+F10: moves what the memorized target needs into the aimed ship.</summary>
+    private static void StartTransfer()
+    {
+        var handedOff = false;
+        try
+        {
+            // VERIFIED-SIGNATURE (game 4.1.1.97): as in Start.
+            var client = GameSessions.FindClient();
+            var ui = client?.TryGet<SessionInGameUISessionComponent>();
+            Flow.Observe(client);
+            if (client is null || ui is null) return;
+            var notifier = new GameNotifier(msg => OnEngine(() => ui.DisplayNotification(
+                new NotificationViewModel(Plugin.Name, msg, TimeSpan.FromSeconds(8), null))));
+
+            var server = GameSessions.FindServer();
+            if (server is null)
+            {
+                notifier.Info("No local server session (multiplayer client?); nothing moved.");
+                return;
+            }
+
+            var decision = Flow.PressTransfer(client, Safely("aimed grid", () => AimedGridReader.Read(client, server)));
+            if (decision.Step == HotkeyStep.Transfer)
+            {
+                handedOff = true;
+                _ = TransferAsync(client, server, decision.Target!, decision.Grid!, notifier);
+            }
+            else
+            {
+                notifier.Info(decision.Message ?? HotkeyMessages.NothingMemorizedToMove);
+            }
+        }
+        catch (Exception e)
+        {
+            Log.Default.WriteLine(LogSeverity.Error, $"[{Plugin.Name}] transfer start failed: {e}");
         }
         finally
         {
@@ -187,6 +239,33 @@ internal static class Hotkey
         {
             Log.Default.WriteLine(LogSeverity.Error, $"[{Plugin.Name}] fabricate failed: {e}");
             ShowError(notifier, "fabricate", e);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _busy, 0);
+        }
+    }
+
+    /// <summary>Recomputes what the memorized target needs now and moves it, minus what the ship holds, into the aimed ship.</summary>
+    private static async Task TransferAsync(
+        Session client, Session server, MemorizedTarget<BuildTarget> target, AimedGrid aimed, INotifier notifier)
+    {
+        try
+        {
+            var blueprint = await ReadAsync(client, server, target, notifier);
+            if (blueprint is null) return;
+            await OnEngineAsync(() =>
+            {
+                var needed = Needed(blueprint);
+                notifier.Info(needed is null
+                    ? $"Cannot read '{blueprint.Name}'; nothing moved."
+                    : GameShipTransfer.Run(client, server, aimed.Grid, blueprint.Name, needed));
+            });
+        }
+        catch (Exception e)
+        {
+            Log.Default.WriteLine(LogSeverity.Error, $"[{Plugin.Name}] transfer failed: {e}");
+            ShowError(notifier, "move components", e);
         }
         finally
         {
