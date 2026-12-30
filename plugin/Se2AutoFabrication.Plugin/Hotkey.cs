@@ -16,11 +16,21 @@ namespace Se2AutoFabrication.Plugin;
 // InputDeviceManager.OnBeforeProcessInput). No method patching. On a rising edge it reads the
 // blueprint to fabricate (client blueprint system), then runs the service on the engine update
 // queue against the server session. The blueprint is, in order: the one held for placement (the
-// grid pasting tool), the one selected in the open blueprint screen (F10), the latest local one.
+// grid pasting tool), the last one held for placement this session (after placing a blueprint the
+// tool holds nothing, so this is the one just placed), the one selected in the open blueprint screen
+// (F10). Otherwise nothing is queued. The last held one is remembered by sampling the tool a few
+// times a second from the same input event, on the engine thread.
 internal static class Hotkey
 {
+    private const long SampleIntervalMs = 250;
+
     private static bool _wasPressed;
     private static int _busy;
+    private static int _sampleQueued;
+    private static readonly SampleThrottle Throttle = new(SampleIntervalMs);
+
+    // Engine thread only (Sample and Start both run on the update queue).
+    private static readonly LastHeld<Session, BlueprintCandidate> LastHeld = new();
 
     /// <summary>Handler for InputDeviceManager.OnBeforeProcessInput. Only reads key state; all game work is queued.</summary>
     // VERIFIED-SIGNATURE (game 4.1.1.97): public event Action<InputDeviceManager>? InputDeviceManager.OnBeforeProcessInput,
@@ -34,6 +44,9 @@ internal static class Hotkey
             // VERIFIED-SIGNATURE (game 4.1.1.97): IInputDevice? InputDeviceManager.Keyboard;
             //   KeyboardInputs.F9 / KeyboardInputs.Control (static DigitalInput);
             //   bool DigitalInput.IsActive(IInputDevice).
+            if (Throttle.Due(Environment.TickCount64) && Interlocked.Exchange(ref _sampleQueued, 1) == 0)
+                OnEngine(Sample);
+
             var keyboard = devices.Keyboard;
             if (keyboard is null) return;
 
@@ -45,6 +58,27 @@ internal static class Hotkey
         catch (Exception e)
         {
             Log.Default.WriteLine(LogSeverity.Error, $"[{Plugin.Name}] hotkey failed: {e}");
+        }
+    }
+
+    /// <summary>
+    /// Engine thread. Remembers the saved blueprint held for placement, if any. Reads an identity
+    /// only (no load, no block count), and a session change or unload (no client) forgets it.
+    /// </summary>
+    private static void Sample()
+    {
+        try
+        {
+            var client = GameSessions.FindClient();
+            LastHeld.Observe(client, client is null ? null : HeldBlueprintReader.ReadSaved(client));
+        }
+        catch (Exception e)
+        {
+            Log.Default.WriteLine(LogSeverity.Error, $"[{Plugin.Name}] held blueprint sample failed: {e}");
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _sampleQueued, 0);
         }
     }
 
@@ -63,8 +97,8 @@ internal static class Hotkey
             }
             // Read on the engine thread, before any await, while the tool and the screen are as the player left them.
             var held = HeldBlueprintReader.Read(client);
-            var screen = BlueprintScreenReader.Read();
-            _ = StartAsync(client, ui, held, screen);
+            var pick = BlueprintPick.Choose(held, LastHeld.For(client), BlueprintScreenReader.Read());
+            _ = StartAsync(client, ui, pick);
         }
         catch (Exception e)
         {
@@ -73,8 +107,7 @@ internal static class Hotkey
         }
     }
 
-    private static async Task StartAsync(Session client, SessionInGameUISessionComponent ui,
-        BlueprintCandidate? held, BlueprintScreen<BlueprintCandidate> screen)
+    private static async Task StartAsync(Session client, SessionInGameUISessionComponent ui, BlueprintPick<BlueprintCandidate> pick)
     {
         // VERIFIED-SIGNATURE (game 4.1.1.97): IObservableDisposable
         //   SessionInGameUISessionComponent.DisplayNotification(NotificationViewModel);
@@ -92,8 +125,6 @@ internal static class Hotkey
                 return;
             }
 
-            var pick = await BlueprintPick.ChooseAsync(held, screen,
-                async () => BlueprintCandidate.Of(await GameBlueprints.FindLatestAsync(blueprints)));
             if (pick.Blueprint is null)
             {
                 notifier.Info(pick.Describe(""));

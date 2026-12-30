@@ -78,8 +78,15 @@ Ctrl+F9 picks the blueprint in this order (`BlueprintPick` in Core), and the mes
    `Blueprint` origin (placed from the blueprint screen) or a `BlueprintToolbarTile` origin (its
    `BlueprintId`, through `IBlueprints.TryLoadAsync`) is loaded like any other blueprint; a copied grid
    has no blueprint behind it, so the held bundle's blocks are counted directly.
-2. The one **selected in the open blueprint screen** (`BlueprintScreenReader.cs`).
-3. The **most recently edited local blueprint** (`IBlueprints.EnumerateAllAsync`).
+2. The **last one held for placement this session** (`LastHeld` in Core): after a blueprint is placed
+   the tool holds nothing, so this is the one just placed. `Hotkey.cs` samples the tool at most four
+   times a second (`SampleThrottle`) from the same `InputDeviceManager.OnBeforeProcessInput` event,
+   on the engine update queue, and keeps only the `Blueprint` or the tile's `BlueprintId`, never the
+   bundle. A held copied grid is not remembered. A sample from another client session, or with none
+   (world unloaded), forgets it.
+3. The one **selected in the open blueprint screen** (`BlueprintScreenReader.cs`).
+
+Otherwise nothing is queued, and the message asks to hold or place a blueprint first.
 
 It is then read through the game's own blueprint system (`Blueprint.TryLoadGridAsync`, with the
 blueprint system component as the task lifetime, as the game itself does).
@@ -92,7 +99,7 @@ metadata), and the in-game path has since run (see the top of this file). Anythi
 ## Layout
 
 - `Abstractions.cs`, `FabricationService.cs`: game-free. Logic lives in `Se2AutoFabrication.Core`.
-- `GameBlueprints.cs`: finds the blueprint service, finds the latest blueprint, loads one and counts its blocks.
+- `GameBlueprints.cs`: finds the blueprint service, loads a blueprint and counts its blocks.
 - `HeldBlueprintReader.cs`, `BlueprintScreenReader.cs`: the blueprint held for placement, and the one selected in the blueprint screen.
 - `GameAdapter.cs`: the game calls (sessions, block costs, item types and names, recipes, enqueue, the player's grids and their converters).
 - `Hotkey.cs`: watches Ctrl+F9 through the game's public `InputDeviceManager.OnBeforeProcessInput`

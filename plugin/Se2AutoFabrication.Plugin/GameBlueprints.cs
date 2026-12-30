@@ -43,20 +43,6 @@ internal static class GameBlueprints
         return null;
     }
 
-    /// <summary>The most recently edited local blueprint, not yet loaded. Null when there is none.</summary>
-    public static async Task<Blueprint?> FindLatestAsync(IBlueprints blueprints)
-    {
-        // VERIFIED-SIGNATURE (game 4.1.1.97): IAsyncEnumerable<Blueprint> IBlueprints.EnumerateAllAsync(
-        //   UGCEnumerationFlags flags, bool forceRefresh); UGCEnumerationFlags.IncludeLocal;
-        //   Blueprint.Meta (BlueprintMetadata); BlueprintMetadata.LastEdited (DateTime).
-        // The fallback when nothing is selected in the blueprint screen (see BlueprintScreenReader).
-        Blueprint? latest = null;
-        await foreach (var blueprint in blueprints.EnumerateAllAsync(UGCEnumerationFlags.IncludeLocal, false))
-            if (blueprint is not null && (latest is null || blueprint.Meta.LastEdited > latest.Meta.LastEdited))
-                latest = blueprint;
-        return latest;
-    }
-
     /// <summary>The name the player sees for a blueprint: its title, or its id when it has none.</summary>
     public static string NameOf(Blueprint blueprint)
     {

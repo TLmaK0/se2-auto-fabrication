@@ -35,13 +35,16 @@ public enum BlueprintOrigin
     /// <summary>The blueprint the player is holding for placement (the grid pasting tool).</summary>
     Held,
 
+    /// <summary>
+    /// The last blueprint the player held for placement this session, because none is held now:
+    /// after placing a blueprint nothing is held, and this is the one most likely just placed.
+    /// </summary>
+    LastHeld,
+
     /// <summary>The blueprint the player selected in the blueprint screen.</summary>
     Selected,
 
-    /// <summary>The most recently edited local blueprint, because none was held or selected.</summary>
-    Latest,
-
-    /// <summary>Nothing was held or selected and no local blueprint could be read.</summary>
+    /// <summary>Nothing is or was held for placement, and nothing is selected in the blueprint screen.</summary>
     None,
 }
 
@@ -57,32 +60,32 @@ public sealed record BlueprintPick<TBlueprint>(BlueprintOrigin Origin, Blueprint
     public string Describe(string name) => Origin switch
     {
         BlueprintOrigin.Held => $"'{name}' (held for placement)",
+        BlueprintOrigin.LastHeld => $"'{name}' (last placed)",
         BlueprintOrigin.Selected => $"'{name}' (selected in the blueprint screen)",
-        BlueprintOrigin.Latest when Screen == BlueprintScreenState.NothingSelected =>
-            $"'{name}' (most recently edited; nothing is held for placement and nothing is selected in the blueprint screen)",
-        BlueprintOrigin.Latest => $"'{name}' (most recently edited; nothing is held for placement and the blueprint screen is not open)",
-        _ => "No blueprint held for placement or selected in the blueprint screen, and no local blueprint could be read; nothing queued.",
+        _ => "Hold or place a blueprint first (or select one in the terminal); nothing queued.",
     };
 }
 
-/// <summary>Which blueprint Ctrl+F9 fabricates: held, else selected, else latest. Game-independent.</summary>
+/// <summary>Which blueprint Ctrl+F9 fabricates: held, else last held, else selected, else none. Game-independent.</summary>
 public static class BlueprintPick
 {
     /// <summary>
-    /// In order: the blueprint <paramref name="held"/> for placement (null when the player holds
-    /// none); the one selected in the blueprint screen; otherwise the one <paramref name="latest"/>
-    /// returns (the most recently edited local blueprint), which is only called in that case.
+    /// In order: the blueprint <paramref name="held"/> for placement now (null when the player holds
+    /// none); the one <paramref name="lastHeld"/> for placement earlier this session (null when none
+    /// was); the one selected in the blueprint screen. Otherwise nothing: there is no guess.
     /// </summary>
-    public static async Task<BlueprintPick<T>> ChooseAsync<T>(T? held, BlueprintScreen<T> screen, Func<Task<T?>> latest)
+    public static BlueprintPick<T> Choose<T>(T? held, T? lastHeld, BlueprintScreen<T> screen)
         where T : class
     {
         if (held is not null)
             return new BlueprintPick<T>(BlueprintOrigin.Held, screen.State, held);
 
+        if (lastHeld is not null)
+            return new BlueprintPick<T>(BlueprintOrigin.LastHeld, screen.State, lastHeld);
+
         if (screen.State == BlueprintScreenState.Selected && screen.Selection is not null)
             return new BlueprintPick<T>(BlueprintOrigin.Selected, screen.State, screen.Selection);
 
-        var fallback = await latest();
-        return new BlueprintPick<T>(fallback is null ? BlueprintOrigin.None : BlueprintOrigin.Latest, screen.State, fallback);
+        return new BlueprintPick<T>(BlueprintOrigin.None, screen.State, null);
     }
 }

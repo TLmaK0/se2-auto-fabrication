@@ -18,7 +18,7 @@ internal abstract class BlueprintCandidate
     /// </summary>
     public abstract Task<(string Label, LoadedBlueprint? Blueprint)> LoadAsync(IBlueprints blueprints, Func<string, string> describe);
 
-    /// <summary>A saved blueprint: selected in the blueprint screen, the latest one, or held for placement.</summary>
+    /// <summary>A saved blueprint: selected in the blueprint screen, or held for placement now or earlier.</summary>
     public static BlueprintCandidate? Of(Blueprint? blueprint) => blueprint is null ? null : new Stored(blueprint);
 
     /// <summary>A saved blueprint known only by id (a blueprint toolbar tile), looked up once chosen.</summary>
@@ -71,6 +71,22 @@ internal static class HeldBlueprintReader
     /// </summary>
     public static BlueprintCandidate? Read(Session client)
     {
+        var prefab = ActivePrefab(client);
+        if (prefab is null) return null;
+        return SavedBlueprint(prefab)
+            ?? (prefab.Bundle?.Bundle is { } bundle ? BlueprintCandidate.Counted("copied grid", GameBlueprints.CountBlocks(bundle)) : null);
+    }
+
+    /// <summary>
+    /// The saved blueprint held right now, as an identity only (the Blueprint, or a tile's BlueprintId):
+    /// nothing is loaded or counted, so it is cheap enough to sample. Null when nothing is held, or
+    /// when a copied grid with no saved blueprint behind it is held. Engine thread.
+    /// </summary>
+    public static BlueprintCandidate? ReadSaved(Session client) =>
+        ActivePrefab(client) is { } prefab ? SavedBlueprint(prefab) : null;
+
+    private static ActiveBundleData? ActivePrefab(Session client)
+    {
         // VERIFIED-SIGNATURE (game 4.1.1.97): static T GameEntityExtensions.TryGet<T>(this Session);
         //   public ToolbarInputHandlerComponent? ClientPlayersSessionComponent.TryGetActiveToolbarHandler()
         //   (a plain lookup over LocalPlayerController.IterateInputHandlerEntities(); the blueprint screen's
@@ -93,9 +109,11 @@ internal static class HeldBlueprintReader
         //   (IPrefabOrigin?) and ActiveBundleData.Bundle (BlockPlacerEntityBundle); EntityBundle
         //   BlockPlacerEntityBundle.Bundle. The game's TryCaptureBlueprint tests the same ActivePrefab.
         // UNVERIFIED (live): nothing was held when this was written, so the values below were not seen.
-        var prefab = tool.TryGet<GridPastingToolComponent>()?.ActivePrefab;
-        if (prefab is null) return null;
+        return tool.TryGet<GridPastingToolComponent>()?.ActivePrefab;
+    }
 
+    private static BlueprintCandidate? SavedBlueprint(ActiveBundleData prefab)
+    {
         // The origin, as GridPastingToolComponent.LogPasteInfo reads it: class Blueprint : IPrefabOrigin
         //   (the blueprint screen's PlaceBlueprint passes the Blueprint itself to PasteGrid; the owner's
         //   log showed "[Paste] blueprint Grid"), or a BlueprintToolbarTile (BlueprintId BlueprintId).
@@ -104,7 +122,6 @@ internal static class HeldBlueprintReader
         {
             Blueprint blueprint => BlueprintCandidate.Of(blueprint),
             BlueprintToolbarTile tile => BlueprintCandidate.ById(tile.BlueprintId),
-            _ when prefab.Bundle?.Bundle is { } bundle => BlueprintCandidate.Counted("copied grid", GameBlueprints.CountBlocks(bundle)),
             _ => null,
         };
     }
