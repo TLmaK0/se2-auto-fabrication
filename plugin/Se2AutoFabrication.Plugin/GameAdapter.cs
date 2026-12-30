@@ -160,10 +160,17 @@ internal sealed class GameBlockCatalog : IBlockCatalog
         //   (ImmutableArray<Definition>).
         // UNVERIFIED: a block's composite lists its CubeBlockDefinition among Definitions (Keen's
         //   api-cookbook.md: "eob.Definition.Definitions.OfType<CubeBlockDefinition>()").
+        // Seen in game 4.1.1.97: TryGetDefinition<T> throws InvalidCastException (instead of returning
+        //   false) when the Guid names a definition of another type, e.g. a CubeBlockDefinition Guid
+        //   asked as EntityCompositeDefinition. So ask for the base Definition and test its type.
         var definitions = Singleton<DefinitionManager>.Instance;
-        if (definitions.TryGetDefinition<EntityCompositeDefinition>(guid, out var composite) && composite is not null)
-            return composite.Definitions.OfType<CubeBlockDefinition>().FirstOrDefault();
-        return definitions.TryGetDefinition<CubeBlockDefinition>(guid, out var block) ? block : null;
+        if (!definitions.TryGetDefinition<Definition>(guid, out var definition) || definition is null) return null;
+        return definition switch
+        {
+            CubeBlockDefinition block => block,
+            EntityCompositeDefinition composite => composite.Definitions.OfType<CubeBlockDefinition>().FirstOrDefault(),
+            _ => null,
+        };
     }
 
     // VERIFIED-SIGNATURE (game 4.1.1.97): Definition.Guid (Guid).
@@ -195,8 +202,8 @@ internal sealed class GameItemCatalog : IItemCatalog
 
     private static ItemDefinition? Find(string itemId) =>
         Guid.TryParse(itemId, out var guid)
-        && Singleton<DefinitionManager>.Instance.TryGetDefinition<ItemDefinition>(guid, out var item)
-            ? item
+        && Singleton<DefinitionManager>.Instance.TryGetDefinition<Definition>(guid, out var definition)
+            ? definition as ItemDefinition // see FindBlock: a typed lookup throws on a type mismatch
             : null;
 }
 
