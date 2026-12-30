@@ -51,9 +51,10 @@ ignores a second `-plugins:`.
 
 In a single-player world, pick the blueprint you want to build, stand on, sit in or aim at your own
 grid, and press **Ctrl+F9**. Ctrl+F9 takes, in order: the blueprint you are holding for placement
-(after "place" in the blueprint screen, or from a blueprint toolbar slot), the one selected in the
-open blueprint screen, or else the most recently edited local blueprint. The message says which one
-it used and why. The plugin
+(after "place" in the blueprint screen, or from a blueprint toolbar slot), else the last blueprint you
+held for placement this session (so you can place it first and press Ctrl+F9 afterwards), else the
+one selected in the open blueprint screen. If none applies, nothing is queued. The message says which
+one it used and why. The plugin
 counts the blueprint's blocks, computes the top-level components and queues them on your grid and
 the grids connected to it:
 
