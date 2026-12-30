@@ -15,7 +15,7 @@ namespace Se2AutoFabrication.Plugin;
 internal static class BlueprintScreenReader
 {
     /// <summary>What the blueprint screen shows right now. Engine thread.</summary>
-    public static BlueprintScreen<Blueprint> Read()
+    public static BlueprintScreen<BlueprintCandidate> Read()
     {
         // VERIFIED-SIGNATURE (game 4.1.1.97): public ScreenViewModel? SharedUIComponent.TryGetTopScreenNeedingInput(),
         //   the view model of the top active screen whose NeedsGeneralUIInput is true (the default for a
@@ -25,20 +25,20 @@ internal static class BlueprintScreenReader
         //   the live handler a Windows Forms DiagnosticHandler) whenever no terminal is open.
         // UNVERIFIED (live): the terminal is the top input screen while it is open (no terminal was open
         //   when this was checked). If another input screen sits over it, the selection is not read and the
-        //   latest blueprint is used, which the toast then says.
+        //   next source is used, which the toast then says.
         if (FindSharedUi()?.TryGetTopScreenNeedingInput() is not TerminalScreenViewModel terminal)
-            return BlueprintScreen.NotOpen<Blueprint>();
+            return BlueprintScreen.NotOpen<BlueprintCandidate>();
 
         // VERIFIED-SIGNATURE (game 4.1.1.97): TerminalSubScreen? TerminalScreenViewModel.SelectedSubScreen;
         //   object? TerminalSubScreen.CachedContent (Content without building it); the blueprints sub-screen's
         //   content is a TerminalBlueprintsScreenViewModel (TerminalScreenViewModel.BuildScreenTree).
         if (terminal.SelectedSubScreen?.CachedContent is not TerminalBlueprintsScreenViewModel blueprints)
-            return BlueprintScreen.NotOpen<Blueprint>();
+            return BlueprintScreen.NotOpen<BlueprintCandidate>();
 
         // VERIFIED-SIGNATURE (game 4.1.1.97): BlueprintViewModel? BlueprintScreenViewModel.SelectedBlueprint;
         //   Blueprint BlueprintViewModel.Model. The game's own "place blueprint" action reads the same pair
         //   (TerminalBlueprintsScreenViewModel.PlaceBlueprint).
-        return BlueprintScreen.Selected(blueprints.SelectedBlueprint?.Model);
+        return BlueprintScreen.Selected(BlueprintCandidate.Of(blueprints.SelectedBlueprint?.Model));
     }
 
     private static SharedUIComponent? FindSharedUi()

@@ -1,4 +1,3 @@
-using Keen.Game2.Client.GameSystems.Blueprints;
 using Keen.Game2.Client.UI.InGame;
 using Keen.Game2.Client.UI.Shared.SystemNotification;
 using Keen.VRage.Core;
@@ -15,9 +14,9 @@ namespace Se2AutoFabrication.Plugin;
 // Watches Ctrl+F9 through the game's public input event, the way the game's own UI does
 // (ControlHintsViewModel / InputCompositionDialogViewModel subscribe to
 // InputDeviceManager.OnBeforeProcessInput). No method patching. On a rising edge it reads the
-// selected or else the latest local blueprint (client blueprint system), then runs the service on the engine update
-// queue against the server session. When the blueprint screen (F10) is open with a blueprint
-// selected, that blueprint is used instead of the latest one.
+// blueprint to fabricate (client blueprint system), then runs the service on the engine update
+// queue against the server session. The blueprint is, in order: the one held for placement (the
+// grid pasting tool), the one selected in the open blueprint screen (F10), the latest local one.
 internal static class Hotkey
 {
     private static bool _wasPressed;
@@ -62,9 +61,10 @@ internal static class Hotkey
                 Interlocked.Exchange(ref _busy, 0);
                 return;
             }
-            // Read on the engine thread, before any await, while the screen is as the player left it.
+            // Read on the engine thread, before any await, while the tool and the screen are as the player left them.
+            var held = HeldBlueprintReader.Read(client);
             var screen = BlueprintScreenReader.Read();
-            _ = StartAsync(client, ui, screen);
+            _ = StartAsync(client, ui, held, screen);
         }
         catch (Exception e)
         {
@@ -73,7 +73,8 @@ internal static class Hotkey
         }
     }
 
-    private static async Task StartAsync(Session client, SessionInGameUISessionComponent ui, BlueprintScreen<Blueprint> screen)
+    private static async Task StartAsync(Session client, SessionInGameUISessionComponent ui,
+        BlueprintCandidate? held, BlueprintScreen<BlueprintCandidate> screen)
     {
         // VERIFIED-SIGNATURE (game 4.1.1.97): IObservableDisposable
         //   SessionInGameUISessionComponent.DisplayNotification(NotificationViewModel);
@@ -91,7 +92,8 @@ internal static class Hotkey
                 return;
             }
 
-            var pick = await BlueprintPick.ChooseAsync(screen, () => GameBlueprints.FindLatestAsync(blueprints));
+            var pick = await BlueprintPick.ChooseAsync(held, screen,
+                async () => BlueprintCandidate.Of(await GameBlueprints.FindLatestAsync(blueprints)));
             if (pick.Blueprint is null)
             {
                 notifier.Info(pick.Describe(""));
@@ -99,8 +101,7 @@ internal static class Hotkey
             }
 
             // The label carries the reason, so every message the service shows says which blueprint and why.
-            var label = pick.Describe(GameBlueprints.NameOf(pick.Blueprint));
-            var blueprint = await GameBlueprints.LoadAsync(pick.Blueprint, blueprints, label);
+            var (label, blueprint) = await pick.Blueprint.LoadAsync(blueprints, pick.Describe);
             if (blueprint is null)
             {
                 notifier.Info($"Blueprint {label} could not be read; nothing queued.");
