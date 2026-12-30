@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "se2-devbridge": {
+      "type": "stdio",
+      "command": "C:\\Tools\\Se2DevBridge.Mcp\\Se2DevBridge.Mcp.exe",
+      "args": [],
+      "env": {
+        "SE2DEVBRIDGE_HOST": "127.0.0.1",
+        "SE2DEVBRIDGE_PORT": "8765"
+      }
+    },
+    "se2-devbridge-http": {
+      "type": "http",
+      "url": "http://127.0.0.1:8766/mcp"
+    }
+  }
+}

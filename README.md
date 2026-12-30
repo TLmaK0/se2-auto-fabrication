@@ -17,6 +17,12 @@ Early: only a game-independent library (component aggregation) with tests exists
 
 - Open work: `gh issue list --state open`
 
+## Dev tools
+
+`devtools/Se2DevBridge.Mcp` is an MCP server that lets Claude Code drive a running game through the
+Se2DevBridge dev plugin; see its [README](devtools/Se2DevBridge.Mcp/README.md). It is independent of
+the plugin and will move to its own repo.
+
 ## Install and run
 
 `dotnet test` from the repo root (.NET 10 SDK). There is no plugin to install yet.
