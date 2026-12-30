@@ -1,7 +1,9 @@
-# Se2AutoFabrication.Plugin (compiles, NOT yet run in game)
+# Se2AutoFabrication.Plugin
 
 The plugin **compiles against Space Engineers 2 game version 4.1.1.97** with no errors and no
-warnings. It has **never been loaded or run in the game**. It needs the game DLLs to build, so it is
+warnings, and has been **run in that game version on Windows, in single player**: Ctrl+F9 queued a
+blueprint's components (log: `Queued 9 recipe(s) for MiniHydroMiner: 8 on Smelter250, 1 on
+Assembler500`). One recipe (Glass) was refused; the cause is being investigated. It needs the game DLLs to build, so it is
 deliberately **not** in `Se2AutoFabrication.sln` and **not** built by CI; the main build stays green
 without the game.
 
@@ -67,7 +69,7 @@ component as the task lifetime, as the game itself does). There is no picker yet
 Blocks are the children of each root grid's `HierarchyComponentObjectBuilder` that carry a
 `CubeBlockObjectBuilder`, keyed by their `EntityCompositeDefinition` Guid. A headless probe that
 used the game's serializer counted this walk correctly on a real blueprint (81 blocks, matching its
-metadata). The in-game path has not been run. Anything else can feed the service through
+metadata), and the in-game path has since run (see the top of this file). Anything else can feed the service through
 `IBlueprintSource` (`Abstractions.cs`).
 
 ## Layout
