@@ -63,9 +63,19 @@ them.
 
 ## Blueprint
 
-Ctrl+F9 reads the **most recently edited local blueprint** through the game's own blueprint
-system (`IBlueprints.EnumerateAllAsync`, then `Blueprint.TryLoadGridAsync`, with the blueprint system
-component as the task lifetime, as the game itself does). There is no picker yet.
+Ctrl+F9 picks the blueprint in this order (`BlueprintPick` in Core), and the message says which:
+
+1. The one **held for placement** in the grid pasting tool (`HeldBlueprintReader.cs`):
+   `ClientPlayersSessionComponent.TryGetActiveToolbarHandler()`, the `GridPastingToolbarHandlerComponent`
+   on its entity, its `Tool`, that tool's `GridPastingToolComponent.ActivePrefab.PrefabOrigin`. A
+   `Blueprint` origin (placed from the blueprint screen) or a `BlueprintToolbarTile` origin (its
+   `BlueprintId`, through `IBlueprints.TryLoadAsync`) is loaded like any other blueprint; a copied grid
+   has no blueprint behind it, so the held bundle's blocks are counted directly.
+2. The one **selected in the open blueprint screen** (`BlueprintScreenReader.cs`).
+3. The **most recently edited local blueprint** (`IBlueprints.EnumerateAllAsync`).
+
+It is then read through the game's own blueprint system (`Blueprint.TryLoadGridAsync`, with the
+blueprint system component as the task lifetime, as the game itself does).
 Blocks are the children of each root grid's `HierarchyComponentObjectBuilder` that carry a
 `CubeBlockObjectBuilder`, keyed by their `EntityCompositeDefinition` Guid. A headless probe that
 used the game's serializer counted this walk correctly on a real blueprint (81 blocks, matching its
@@ -75,7 +85,8 @@ metadata), and the in-game path has since run (see the top of this file). Anythi
 ## Layout
 
 - `Abstractions.cs`, `FabricationService.cs`: game-free. Logic lives in `Se2AutoFabrication.Core`.
-- `GameBlueprints.cs`: finds the blueprint service, loads the latest blueprint, counts its blocks.
+- `GameBlueprints.cs`: finds the blueprint service, finds the latest blueprint, loads one and counts its blocks.
+- `HeldBlueprintReader.cs`, `BlueprintScreenReader.cs`: the blueprint held for placement, and the one selected in the blueprint screen.
 - `GameAdapter.cs`: the game calls (sessions, block costs, item types and names, recipes, enqueue, the player's grids and their converters).
 - `Hotkey.cs`: watches Ctrl+F9 through the game's public `InputDeviceManager.OnBeforeProcessInput`
   event (the game's own UI subscribes to it the same way) and queues the work on the engine thread.

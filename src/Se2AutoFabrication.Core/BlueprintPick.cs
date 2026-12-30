@@ -32,13 +32,16 @@ public static class BlueprintScreen
 /// <summary>Where the blueprint to fabricate came from.</summary>
 public enum BlueprintOrigin
 {
+    /// <summary>The blueprint the player is holding for placement (the grid pasting tool).</summary>
+    Held,
+
     /// <summary>The blueprint the player selected in the blueprint screen.</summary>
     Selected,
 
-    /// <summary>The most recently edited local blueprint, because none was selected.</summary>
+    /// <summary>The most recently edited local blueprint, because none was held or selected.</summary>
     Latest,
 
-    /// <summary>Nothing was selected and no local blueprint could be read.</summary>
+    /// <summary>Nothing was held or selected and no local blueprint could be read.</summary>
     None,
 }
 
@@ -53,25 +56,29 @@ public sealed record BlueprintPick<TBlueprint>(BlueprintOrigin Origin, Blueprint
     /// </summary>
     public string Describe(string name) => Origin switch
     {
+        BlueprintOrigin.Held => $"'{name}' (held for placement)",
         BlueprintOrigin.Selected => $"'{name}' (selected in the blueprint screen)",
         BlueprintOrigin.Latest when Screen == BlueprintScreenState.NothingSelected =>
-            $"'{name}' (most recently edited; nothing is selected in the blueprint screen)",
-        BlueprintOrigin.Latest => $"'{name}' (most recently edited; the blueprint screen is not open)",
-        _ => "No blueprint selected in the blueprint screen and no local blueprint could be read; nothing queued.",
+            $"'{name}' (most recently edited; nothing is held for placement and nothing is selected in the blueprint screen)",
+        BlueprintOrigin.Latest => $"'{name}' (most recently edited; nothing is held for placement and the blueprint screen is not open)",
+        _ => "No blueprint held for placement or selected in the blueprint screen, and no local blueprint could be read; nothing queued.",
     };
 }
 
-/// <summary>Which blueprint Ctrl+F9 fabricates. Game-independent.</summary>
+/// <summary>Which blueprint Ctrl+F9 fabricates: held, else selected, else latest. Game-independent.</summary>
 public static class BlueprintPick
 {
     /// <summary>
-    /// The blueprint selected in the blueprint screen when there is one; otherwise the one
-    /// <paramref name="latest"/> returns (the most recently edited local blueprint), which is only
-    /// called in that case.
+    /// In order: the blueprint <paramref name="held"/> for placement (null when the player holds
+    /// none); the one selected in the blueprint screen; otherwise the one <paramref name="latest"/>
+    /// returns (the most recently edited local blueprint), which is only called in that case.
     /// </summary>
-    public static async Task<BlueprintPick<T>> ChooseAsync<T>(BlueprintScreen<T> screen, Func<Task<T?>> latest)
+    public static async Task<BlueprintPick<T>> ChooseAsync<T>(T? held, BlueprintScreen<T> screen, Func<Task<T?>> latest)
         where T : class
     {
+        if (held is not null)
+            return new BlueprintPick<T>(BlueprintOrigin.Held, screen.State, held);
+
         if (screen.State == BlueprintScreenState.Selected && screen.Selection is not null)
             return new BlueprintPick<T>(BlueprintOrigin.Selected, screen.State, screen.Selection);
 
