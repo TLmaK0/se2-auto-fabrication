@@ -14,6 +14,12 @@ TO FILL IN: two or three more lines on what it does and, above all, **whose prob
 
 **In:** TO FILL IN.
 
+**Hard rule (owner, 2026-12-30):** the plugin uses **only the standard way SE2 supports plugins**:
+the `IPlugin`/`PluginHost` entry loaded with `-plugins:`, and **public** members of game types, used
+the way Keen's prototype-plugin docs do. **No hacks**: no Harmony or any runtime method patching, no
+reflection into private/internal members, no IL tricks. If something cannot be done that way, it is
+not done; report what is missing instead.
+
 **Out on purpose:** TO FILL IN. What is left out is not a gap and is never counted as one.
 
 ## How work starts here: epics up to the MVP, and always iterative
