@@ -2,93 +2,84 @@ using Keen.Game2.Client.GameSystems.BlockPlacement.BlockPlacer;
 using Keen.Game2.Client.GameSystems.BlockPlacement.ToolbarHandlers;
 using Keen.Game2.Client.GameSystems.Blueprints;
 using Keen.Game2.Client.GameSystems.PlayerControl;
+using Keen.Game2.Simulation.GameSystems.BlockPlacement.Projections;
 using Keen.Game2.Simulation.GameSystems.Blueprints;
 using Keen.Game2.Simulation.GameSystems.Toolbars;
-using Keen.Game2.Simulation.WorldObjects.CubeGrids;
 using Keen.VRage.Core.Game.Components;
 using Keen.VRage.Core.Game.Systems;
-using Keen.VRage.Library.Mathematics;
 using Se2AutoFabrication.Core;
 
 namespace Se2AutoFabrication.Plugin;
 
 /// <summary>
-/// For a projection: the grid it is attached to (null when free), whose production blocks are used
-/// first, and the aimed point on it, from which the nearest owned grid is looked for otherwise.
+/// What Ctrl+F9 can memorize: a reference to a projection or to a blueprint, never a snapshot of
+/// its cost. <see cref="Name"/> is what the player sees.
 /// </summary>
-internal sealed record ProductionHint(CubeGridComponent? Parent, Vector3D Point);
-
-/// <summary>A blueprint Ctrl+F9 may fabricate, read into block counts only once it is chosen.</summary>
-internal abstract class BlueprintCandidate
+internal abstract class BuildTarget
 {
-    /// <summary>
-    /// Reads the blocks. <paramref name="describe"/> turns the name the player sees into the label
-    /// every message uses (it says why this blueprint was chosen). Blueprint is null when it cannot be read.
-    /// </summary>
-    public abstract Task<(string Label, LoadedBlueprint? Blueprint)> LoadAsync(IBlueprints blueprints, Func<string, string> describe);
+    public abstract string Name { get; }
+}
 
-    /// <summary>A saved blueprint: selected in the blueprint screen, or held for placement now or earlier.</summary>
+/// <summary>
+/// A placed blueprint: the projection entity's source component. What it still lacks is read from it
+/// on every press (<see cref="AimedProjectionReader.Unbuilt"/>).
+/// </summary>
+internal sealed class ProjectionTarget(ProjectionSourceComponent source, string name) : BuildTarget
+{
+    public ProjectionSourceComponent Source => source;
+
+    public override string Name => name;
+}
+
+/// <summary>A saved blueprint Ctrl+F9 may memorize, read into block counts only when it is needed.</summary>
+internal abstract class BlueprintCandidate : BuildTarget
+{
+    /// <summary>Reads the blocks, named as the player sees the blueprint. Null when it cannot be read.</summary>
+    public abstract Task<LoadedBlueprint?> LoadAsync(IBlueprints blueprints);
+
+    /// <summary>A saved blueprint: selected in the blueprint screen, or held for placement.</summary>
     public static BlueprintCandidate? Of(Blueprint? blueprint) => blueprint is null ? null : new Stored(blueprint);
 
-    /// <summary>A saved blueprint known only by id (a blueprint toolbar tile), looked up once chosen.</summary>
+    /// <summary>A saved blueprint known only by id (a blueprint toolbar tile), looked up when needed.</summary>
     public static BlueprintCandidate ById(BlueprintId id) => new ByIdCandidate(id);
 
-    /// <summary>A held grid with no saved blueprint behind it (a copied grid), its blocks already counted.</summary>
-    public static BlueprintCandidate Counted(string name, IReadOnlyDictionary<string, int> counts) => new CountedCandidate(name, counts);
-
     /// <summary>
-    /// A placed blueprint, already read: its unbuilt block counts and its unfinished blocks, so only
-    /// what it still lacks is fabricated.
+    /// A held grid with no saved blueprint behind it (a copied grid): there is nothing to refer to, so
+    /// its block counts are kept. Its cost is still computed on every press.
     /// </summary>
-    public static BlueprintCandidate Placed(
-        string label, IReadOnlyDictionary<string, int> unbuilt, IReadOnlyList<UnfinishedBlock> unfinished, ProductionHint hint) =>
-        new PlacedCandidate(label, unbuilt, unfinished, hint);
-
-    /// <summary>Where the production blocks should come from for this blueprint; null to use the player's grids.</summary>
-    public virtual ProductionHint? Production => null;
+    public static BlueprintCandidate Counted(string name, IReadOnlyDictionary<string, int> counts) => new CountedCandidate(name, counts);
 
     private sealed class Stored(Blueprint blueprint) : BlueprintCandidate
     {
-        public override async Task<(string, LoadedBlueprint?)> LoadAsync(IBlueprints blueprints, Func<string, string> describe)
-        {
-            var label = describe(GameBlueprints.NameOf(blueprint));
-            return (label, await GameBlueprints.LoadAsync(blueprint, blueprints, label));
-        }
+        public override string Name => GameBlueprints.NameOf(blueprint);
+
+        public override Task<LoadedBlueprint?> LoadAsync(IBlueprints blueprints) => GameBlueprints.LoadAsync(blueprint, blueprints, Name);
     }
 
     private sealed class ByIdCandidate(BlueprintId id) : BlueprintCandidate
     {
-        public override async Task<(string, LoadedBlueprint?)> LoadAsync(IBlueprints blueprints, Func<string, string> describe)
+        private string? _title;
+
+        public override string Name => _title ?? id.ToString();
+
+        public override async Task<LoadedBlueprint?> LoadAsync(IBlueprints blueprints)
         {
             // VERIFIED-SIGNATURE (game 4.1.1.97): Keen Task<Blueprint> IBlueprints.TryLoadAsync(BlueprintId id, object lifetime),
             //   called the same way by the game's GridPastingToolComponent.HandleBlueprintToolbarTile. Lifetime
             //   as in GameBlueprints.LoadAsync.
             var blueprint = await blueprints.TryLoadAsync(id, blueprints);
-            if (blueprint is null) return (describe(id.ToString()), null);
-            return await new Stored(blueprint).LoadAsync(blueprints, describe);
+            if (blueprint is null) return null;
+            _title = GameBlueprints.NameOf(blueprint);
+            return await GameBlueprints.LoadAsync(blueprint, blueprints, _title);
         }
     }
 
     private sealed class CountedCandidate(string name, IReadOnlyDictionary<string, int> counts) : BlueprintCandidate
     {
-        public override Task<(string, LoadedBlueprint?)> LoadAsync(IBlueprints blueprints, Func<string, string> describe)
-        {
-            var label = describe(name);
-            return Task.FromResult<(string, LoadedBlueprint?)>((label, new LoadedBlueprint(label, counts)));
-        }
-    }
+        public override string Name => name;
 
-    private sealed class PlacedCandidate(
-        string label0, IReadOnlyDictionary<string, int> unbuilt, IReadOnlyList<UnfinishedBlock> unfinished, ProductionHint hint)
-        : BlueprintCandidate
-    {
-        public override ProductionHint? Production => hint;
-
-        public override Task<(string, LoadedBlueprint?)> LoadAsync(IBlueprints blueprints, Func<string, string> describe)
-        {
-            var label = describe(label0);
-            return Task.FromResult<(string, LoadedBlueprint?)>((label, new LoadedBlueprint(label, unbuilt, unfinished)));
-        }
+        public override Task<LoadedBlueprint?> LoadAsync(IBlueprints blueprints) =>
+            Task.FromResult<LoadedBlueprint?>(new LoadedBlueprint(name, counts));
     }
 }
 
@@ -109,14 +100,6 @@ internal static class HeldBlueprintReader
         return SavedBlueprint(prefab)
             ?? (prefab.Bundle?.Bundle is { } bundle ? BlueprintCandidate.Counted("copied grid", GameBlueprints.CountBlocks(bundle)) : null);
     }
-
-    /// <summary>
-    /// The saved blueprint held right now, as an identity only (the Blueprint, or a tile's BlueprintId):
-    /// nothing is loaded or counted, so it is cheap enough to sample. Null when nothing is held, or
-    /// when a copied grid with no saved blueprint behind it is held. Engine thread.
-    /// </summary>
-    public static BlueprintCandidate? ReadSaved(Session client) =>
-        ActivePrefab(client) is { } prefab ? SavedBlueprint(prefab) : null;
 
     private static ActiveBundleData? ActivePrefab(Session client)
     {

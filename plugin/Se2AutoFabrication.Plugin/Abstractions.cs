@@ -12,7 +12,7 @@ namespace Se2AutoFabrication.Plugin;
 /// <summary>The blueprint to fabricate. In game: <c>LoadedBlueprint</c>, read by <c>GameBlueprints</c>.</summary>
 public interface IBlueprintSource
 {
-    /// <summary>Shown to the player, for example the blueprint's file or display name.</summary>
+    /// <summary>Shown to the player: the blueprint's or the projection's name.</summary>
     string Name { get; }
 
     /// <summary>Block id to how many of that block the blueprint has; null when none is loaded.
@@ -71,12 +71,15 @@ public interface IConverterTarget
 
 /// <summary>
 /// The converters that may receive the queue, and, when there is none, why (shown to the player).
-/// <c>InStock</c> is item id to amount stored on the same grids; null counts as nothing stored.
+/// <c>WhyNone</c> completes "Nothing queued for 'X': ...". <c>InStock</c> is item id to amount stored on
+/// the same grids; null counts as nothing stored. <c>Preferred</c> is the index of the production block
+/// the player aims at, preferred over others of its kind; null when none.
 /// </summary>
 public sealed record ConverterSearch(
     IReadOnlyList<IConverterTarget> Converters,
     string? WhyNone = null,
-    IReadOnlyDictionary<string, int>? InStock = null);
+    IReadOnlyDictionary<string, int>? InStock = null,
+    int? Preferred = null);
 
 /// <summary>Lists the converters that may receive the queue.</summary>
 public interface IConverterLocator

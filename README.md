@@ -9,10 +9,10 @@
 
 ## What it does
 
-You save a ship or station as a blueprint, stand on (or sit in, or aim at) your own grid, and press
-**Ctrl+F9**. The plugin works out every component the blueprint needs and queues them on the
-assemblers and smelters of your grid and the grids connected to it, so you do not have to add each
-component to each production queue by hand.
+Two presses of **Ctrl+F9**: first tell it what to build (aim at a projection, or hold a blueprint),
+then where to build it (aim at your base or one of its production blocks). The plugin works out
+every component still missing and queues it on the assemblers and smelters of that grid and the
+grids connected to it, so you do not have to add each component to each production queue by hand.
 
 ## Status
 
@@ -49,17 +49,26 @@ path written out):
 To load several plugins, put all the DLLs in **one** `-plugins:` argument separated by `;`; the game
 ignores a second `-plugins:`.
 
-In a single-player world, pick the blueprint you want to build, stand on, sit in or aim at your own
-grid, and press **Ctrl+F9**. Ctrl+F9 takes, in order: the placed, unfinished blueprint you are
-aiming at (its ghost blocks; aiming at a real grid never picks the projections attached to it), for
-which only its unbuilt blocks are queued, on the production blocks of the grid it is attached to, or of
-your own grids, or of your nearest grid within 50 m; else the blueprint you are holding for placement
-(after "place" in the blueprint screen, or from a blueprint toolbar slot), else the last blueprint you
-held for placement this session (so you can place it first and press Ctrl+F9 afterwards), else the
-one selected in the open blueprint screen. If none applies, nothing is queued. The message says which
-one it used and why. The plugin
-counts the blueprint's blocks, computes the top-level components and queues them on your grid and
-the grids connected to it:
+In a single-player world, Ctrl+F9 works in two steps, decided by what you are doing:
+
+1. **Memorize what to build.** Press Ctrl+F9 while you aim at a projection's ghost blocks (a placed,
+   unfinished blueprint), or hold a blueprint for placement (after "place" in the blueprint screen,
+   or from a blueprint toolbar slot), or have one selected in the terminal's blueprint tab, in that
+   order. Only a reference to it is remembered. The message says, for example,
+   `Memorized 'Rover' (blueprint): 161 components needed. Now aim at where to build it and press Ctrl+F9.`
+2. **Fabricate.** Aim at a block of your own grid (a production block is best) and press Ctrl+F9
+   again. What is missing is worked out now: for a projection, what it still lacks; for a blueprint,
+   its full cost. It is queued on the production blocks of that grid and the grids connected to it
+   (docked by connector, for example) that are yours; the aimed production block is preferred. The
+   message says, for example, `Queued 'Rover' on 'Base': ...`. A grid of someone else is never used,
+   and no grid is guessed from where you stand.
+
+The memory stays after queueing, so pressing Ctrl+F9 on the base again later adds only what is still
+missing. Loading another world forgets it, and so does a memorized projection that was removed or
+finished (the message says so). With nothing memorized, aiming at a grid tells you to memorize
+something first; aiming at nothing tells you what to do.
+
+Components are queued:
 
 - on an assembler first (an assembler is any block whose recipes consume no ore);
 - on a smelter or refinery only when no assembler can make that component. In SE2 the Smelter
@@ -69,9 +78,9 @@ Only what is still missing is queued: components already queued on those grids o
 in their inventories are subtracted, so pressing Ctrl+F9 twice does not queue anything twice. The
 message lists what was skipped, for example `Already have or queued: Steel Plate 120/161`.
 
-The game log then shows a line such as
-`Queued 9 recipe(s) for ExampleMiner: 8 on Smelter250, 1 on Assembler500`. The plugin uses only
-the game's standard public plugin API: no Harmony, no patching. More detail in
+Every message is also written to the game log, for example `Queued 'ExampleMiner' on 'Base': 161
+components missing, 9 recipe(s), 8 on Smelter250, 1 on Assembler500.` The plugin uses only the
+game's standard public plugin API: no Harmony, no patching. More detail in
 [plugin/README.md](plugin/README.md).
 
 ## Quality gates

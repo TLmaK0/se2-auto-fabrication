@@ -65,27 +65,29 @@ public class ProjectionAimTests
 
 public class ProjectionLabelTests
 {
+    // The name goes inside "Memorized '<name>' (projection)", so it is the projection's own name only.
+
     [Fact]
-    public void Named_projection_attached_to_a_grid()
+    public void Named_projection_attached_to_a_grid_is_called_by_its_own_name()
     {
-        Assert.Equal("'Rover' (projection you are aiming at, attached to 'Base')", ProjectionLabel.Describe("Rover", "Base"));
+        Assert.Equal("Rover", ProjectionLabel.Describe("Rover", "Base"));
     }
 
     [Fact]
     public void Named_free_projection()
     {
-        Assert.Equal("'Rover' (projection you are aiming at)", ProjectionLabel.Describe("Rover", null));
+        Assert.Equal("Rover", ProjectionLabel.Describe("Rover", null));
     }
 
     [Fact]
     public void Unnamed_projection_attached_to_a_grid_is_never_called_by_the_grid_name()
     {
-        Assert.Equal("the projection you are aiming at (attached to 'Base')", ProjectionLabel.Describe(" ", "Base"));
+        Assert.Equal("unnamed, attached to Base", ProjectionLabel.Describe(" ", "Base"));
     }
 
     [Fact]
     public void Unnamed_free_projection()
     {
-        Assert.Equal("the projection you are aiming at", ProjectionLabel.Describe(null, null));
+        Assert.Equal("unnamed", ProjectionLabel.Describe(null, null));
     }
 }

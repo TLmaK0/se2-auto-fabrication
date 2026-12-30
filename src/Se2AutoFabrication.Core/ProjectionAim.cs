@@ -42,23 +42,17 @@ public static class ProjectionAim
     }
 }
 
-/// <summary>How a projection the player aims at is named to the player. Game-independent.</summary>
+/// <summary>How a projection is named to the player. Game-independent.</summary>
 public static class ProjectionLabel
 {
     /// <summary>
     /// <paramref name="name"/> is the projection's own name (its blueprint grid's name), null or blank
     /// when it has none; <paramref name="parentName"/> is the grid it is attached to, null when it is free.
-    /// The parent grid's name is never used as the projection's name.
+    /// The parent grid's name is never used as the projection's name, only to tell an unnamed one apart.
     /// </summary>
     public static string Describe(string? name, string? parentName)
     {
-        var attached = string.IsNullOrWhiteSpace(parentName) ? null : parentName;
-        if (string.IsNullOrWhiteSpace(name))
-            return attached is null
-                ? "the projection you are aiming at"
-                : $"the projection you are aiming at (attached to '{attached}')";
-        return attached is null
-            ? $"'{name}' (projection you are aiming at)"
-            : $"'{name}' (projection you are aiming at, attached to '{attached}')";
+        if (!string.IsNullOrWhiteSpace(name)) return name;
+        return string.IsNullOrWhiteSpace(parentName) ? "unnamed" : $"unnamed, attached to {parentName}";
     }
 }

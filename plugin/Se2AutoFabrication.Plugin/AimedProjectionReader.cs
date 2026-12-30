@@ -34,30 +34,44 @@ internal static class AimedProjectionReader
     /// The projection whose ghost blocks the local player aims at, or null when they aim at none.
     /// Engine thread.
     /// </summary>
-    public static BlueprintCandidate? Read(Session client, Session server)
+    public static ProjectionTarget? Read(Session client, Session server)
     {
-        // VERIFIED-SIGNATURE (game 4.1.1.97): Session.Scene, Scene.IsCurrentThreadDCS() (see GameConverterLocator).
-        if (!server.Scene.IsCurrentThreadDCS()) return null;
-
         // VERIFIED-SIGNATURE (game 4.1.1.97): static T GameEntityExtensions.TryGet<T>(this Session);
         //   GridProjectionsSessionComponent : SessionComponent. Seen live: the server session has it.
-        var me = client.TryGet<ClientPlayersSessionComponent>()?.LocalPlayerIdentity;
         var projections = server.TryGet<GridProjectionsSessionComponent>();
-        if (me is null || projections is null) return null;
+        if (projections is null || GameSessions.LocalCharacter(client, server) is not { } local) return null;
+        var aimed = Aimed(local.Character, projections, local.Me);
+        if (aimed is null) return null;
 
-        // As GameConverterLocator.Anchors: the local player's living character on the server session.
-        foreach (var character in server.GetEntitiesOfType<CharacterComponent>())
-        {
-            if (character is null || !GameConverterLocator.IsOwnedBy(character, me.Value)) continue;
-            if (character.TryGet<CharacterLifeComponent>() is { IsAlive: false }) continue;
-            var aimed = Aimed(character, projections, me.Value);
-            return aimed is { } found ? Placed(found, projections) : null;
-        }
-        return null;
+        // VERIFIED-SIGNATURE (game 4.1.1.97): CubeGridComponent? GridProjectionsSessionComponent.TryGetParentGrid(
+        //   ProjectionSourceComponent). Seen live: the grid for attached projections, null for free ones.
+        var parent = projections.TryGetParentGrid(aimed);
+        return new ProjectionTarget(aimed, ProjectionLabel.Describe(NameOf(aimed), parent is null ? null : GameConverterLocator.Name(parent)));
     }
 
-    /// <summary>The projection the character aims at, and the point on it, or null.</summary>
-    private static (ProjectionSourceComponent Source, Vector3D Point)? Aimed(
+    /// <summary>
+    /// Block id (CubeBlockDefinition Guid) to count for every block the projection still lacks now, or
+    /// null when the projection no longer exists. Empty when it is finished. Engine thread.
+    /// </summary>
+    public static Dictionary<string, int>? Unbuilt(ProjectionTarget target, Session server)
+    {
+        // VERIFIED-SIGNATURE (game 4.1.1.97): readonly HashSet<GridProjectionAABBComponent>
+        //   GridProjectionsSessionComponent.Projections; ProjectionSourceComponent GridProjectionAABBComponent.Source.
+        // UNVERIFIED (live): a removed projection leaves Projections, and a fully welded one either leaves
+        //   it or keeps a bundle with no blocks (seen live: a fully welded projection had no children left).
+        var projections = server.TryGet<GridProjectionsSessionComponent>();
+        if (projections is null || !projections.Projections.Any(p => ReferenceEquals(p?.Source, target.Source))) return null;
+        if (target.Source.ProjectionData is not { } bundle) return null;
+        var unbuilt = new Dictionary<string, int>();
+        CountUnbuilt(bundle, unbuilt);
+        return unbuilt;
+    }
+
+    /// <summary>True when the entity is a projection (its ghost blocks), never a real grid.</summary>
+    public static bool IsProjection(Entity? entity) => entity?.TryGet<ProjectionSourceComponent>() is not null;
+
+    /// <summary>The projection the character aims at, or null.</summary>
+    private static ProjectionSourceComponent? Aimed(
         Entity character, GridProjectionsSessionComponent projections, IdentityId me)
     {
         // VERIFIED-SIGNATURE (game 4.1.1.97): InteractedEntityProviderServerComponent.InteractedEntity (Entity)
@@ -82,9 +96,8 @@ internal static class AimedProjectionReader
         var transform = origin.WorldTransform;
         var from = transform.Position;
         var forward = new Vector3D(transform.Orientation.GetForward());
-        // The aimed point: InteractionPoint, else the player's position.
         if (interacted?.TryGet<ProjectionSourceComponent>() is { } direct)
-            return (direct, provider!.InteractionPoint ?? from);
+            return direct;
 
         var ray = new LineD(from, from + forward * MaxReach);
 
@@ -109,29 +122,7 @@ internal static class AimedProjectionReader
         // Seen live: with a tool out, InteractedEntity is the aimed real block.
         // UNVERIFIED (live): InteractionPoint is then that block's hit point (it was null empty-handed).
         double? real = interacted is not null && provider!.InteractionPoint is { } point ? Vector3D.Distance(from, point) : null;
-        var aimed = ProjectionAim.Choose(hits.Select(h => (h.Projection, h.Distance)), real);
-        if (aimed is null) return null;
-        var at = hits.First(h => h.Projection == aimed).Distance;
-        return (aimed.Source, from + forward * at);
-    }
-
-    /// <summary>The projection's unbuilt blocks, named from the projection itself, with where to fabricate.</summary>
-    private static BlueprintCandidate Placed((ProjectionSourceComponent Source, Vector3D Point) aimed, GridProjectionsSessionComponent projections)
-    {
-        // VERIFIED-SIGNATURE (game 4.1.1.97): CubeGridComponent? GridProjectionsSessionComponent.TryGetParentGrid(
-        //   ProjectionSourceComponent). Seen live: the grid for attached projections, null for free ones.
-        var parent = projections.TryGetParentGrid(aimed.Source);
-        var unbuilt = new Dictionary<string, int>();
-        if (aimed.Source.ProjectionData is { } bundle)
-            CountUnbuilt(bundle, unbuilt);
-
-        // The parent grid's own unfinished (half-welded) blocks are NOT counted: nothing public tells
-        //   which of them were materialized from this projection (a block keeps no link to it once
-        //   welded out of the projection), and counting the whole grid made aiming at a base "build"
-        //   the base. Read from the game assemblies: CubeBlockComponent and BuildingInfoComponent carry
-        //   no projection reference; only the ProjectionMaterializedSignal says so, at weld time.
-        var label = ProjectionLabel.Describe(NameOf(aimed.Source), parent is null ? null : GameConverterLocator.Name(parent));
-        return BlueprintCandidate.Placed(label, unbuilt, [], new ProductionHint(parent, aimed.Point));
+        return ProjectionAim.Choose(hits.Select(h => (h.Projection, h.Distance)), real)?.Source;
     }
 
     /// <summary>
@@ -153,6 +144,11 @@ internal static class AimedProjectionReader
         return null;
     }
 
+    // The parent grid's own unfinished (half-welded) blocks are NOT counted: nothing public tells
+    //   which of them were materialized from this projection (a block keeps no link to it once
+    //   welded out of the projection), and counting the whole grid made aiming at a base "build"
+    //   the base. Read from the game assemblies: CubeBlockComponent and BuildingInfoComponent carry
+    //   no projection reference; only the ProjectionMaterializedSignal says so, at weld time.
     /// <summary>Adds block id (CubeBlockDefinition Guid) to count for every block still in the projection.</summary>
     private static void CountUnbuilt(EntityBundle bundle, Dictionary<string, int> counts)
     {

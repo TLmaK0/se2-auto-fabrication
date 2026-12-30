@@ -75,21 +75,4 @@ public class RemainingWorkTests
         Assert.Throws<KeyNotFoundException>(() =>
             RemainingWork.Needed(new Dictionary<string, int> { ["Ghost"] = 1 }, Costs, []));
     }
-
-    [Fact]
-    public void Headline_counts_every_missing_component()
-    {
-        var headline = RemainingWork.Headline("'Rover' (projection you are aiming at)",
-            new Dictionary<string, int> { ["SteelPlate"] = 8, ["Motor"] = 3 });
-
-        Assert.Equal("'Rover' (projection you are aiming at): 11 components still missing", headline);
-    }
-
-    [Fact]
-    public void Headline_says_when_nothing_is_missing()
-    {
-        var headline = RemainingWork.Headline("'Rover' (projection you are aiming at)", new Dictionary<string, int>());
-
-        Assert.Equal("'Rover' (projection you are aiming at): nothing left to build; nothing queued.", headline);
-    }
 }

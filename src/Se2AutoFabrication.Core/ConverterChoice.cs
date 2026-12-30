@@ -24,9 +24,9 @@ public static class ConverterChoice
     /// <summary>
     /// Gives each needed item to one converter that can make it. Assemblers come first; a smelter or
     /// refinery gets an item only when no assembler can make it. Among converters of the same kind, the
-    /// one that can make the most of the needed items wins (so an order stays together), then the
-    /// first in the list. A converter with no free queue slot left is skipped; each recipe a converter
-    /// is given takes one slot, and items made by the same recipe share it.
+    /// preferred one wins, then the one that can make the most of the needed items (so an order stays
+    /// together), then the first in the list. A converter with no free queue slot left is skipped; each
+    /// recipe a converter is given takes one slot, and items made by the same recipe share it.
     /// </summary>
     /// <param name="totals">Item id to amount needed. Non-positive amounts are ignored.</param>
     /// <param name="converters">Each converter's recipes, recipe id to recipe.</param>
@@ -35,12 +35,17 @@ public static class ConverterChoice
     /// Free queue slots per converter, index-aligned with <paramref name="converters"/>; null means
     /// unlimited. Items are then placed in item id order, so the outcome does not depend on input order.
     /// </param>
+    /// <param name="preferred">
+    /// Index of the converter the player aims at, or null. It wins over every other converter of the
+    /// same kind that can make an item, but never over an assembler when it is a smelter or refinery.
+    /// </param>
     /// <exception cref="ArgumentException"><paramref name="freeSlots"/> does not match the converters.</exception>
     public static ConverterAssignment Assign(
         IReadOnlyDictionary<string, int> totals,
         IReadOnlyList<IReadOnlyDictionary<string, Recipe>> converters,
         Func<string, bool> isRawMaterial,
-        IReadOnlyList<int>? freeSlots = null)
+        IReadOnlyList<int>? freeSlots = null,
+        int? preferred = null)
     {
         if (freeSlots is not null && freeSlots.Count != converters.Count)
             throw new ArgumentException(
@@ -93,6 +98,8 @@ public static class ConverterChoice
             || usedRecipes[converter].Count < freeSlots[converter];
 
         bool Better(int a, int b) =>
-            isAssembler[a] != isAssembler[b] ? isAssembler[a] : coverage[a] > coverage[b];
+            isAssembler[a] != isAssembler[b] ? isAssembler[a]
+            : a == preferred || b == preferred ? a == preferred
+            : coverage[a] > coverage[b];
     }
 }

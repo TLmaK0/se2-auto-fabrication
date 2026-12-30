@@ -1,105 +1,42 @@
 namespace Se2AutoFabrication.Core;
 
-/// <summary>Why <see cref="PlayerGrids.Choose"/> returned the grids it did.</summary>
+/// <summary>Why <see cref="PlayerGrids.ForAimed"/> returned the grids it did.</summary>
 public enum PlayerGridStatus
 {
-    /// <summary>At least one grid the player is on, in or aiming at (or one connected to it) is the player's.</summary>
+    /// <summary>The aimed grid is the player's.</summary>
     Found,
 
-    /// <summary>The player is not on, in or aiming at any grid.</summary>
+    /// <summary>The player aims at no real grid.</summary>
     NoGrid,
 
-    /// <summary>The player is on, in or aiming at a grid, but neither it nor any grid connected to it is the player's.</summary>
+    /// <summary>The player aims at a grid that is not theirs.</summary>
     NotOwned,
 }
 
 /// <summary>The grids whose production blocks may receive the queue. Empty unless <see cref="Status"/> is Found.</summary>
 public sealed record PlayerGridChoice<TGrid>(PlayerGridStatus Status, IReadOnlyList<TGrid> Grids);
 
-/// <summary>Which grids belong to "the player's grid". Game-independent.</summary>
+/// <summary>Which grids receive the queue. Game-independent. Grids are never guessed by proximity.</summary>
 public static class PlayerGrids
 {
     /// <summary>
-    /// Takes the anchors (the grids the player is in, stands on or aims at) in priority order. The
-    /// first anchor that, together with the grids connected to it, has at least one grid the player
-    /// owns wins, and only its owned grids are returned: the anchor first, then the connected ones,
-    /// each once. Null anchors (nothing of that kind) are skipped.
+    /// The grid the player aims at, only when the player owns it, then the grids connected to it that
+    /// the player owns too, each once. A grid of someone else is never used, even when one of the
+    /// player's grids is docked to it.
     /// </summary>
-    /// <param name="anchors">Candidate grids in priority order; null where there is none.</param>
+    /// <param name="aimed">The aimed real grid; null when none.</param>
     /// <param name="connected">Grids linked to a grid (subgrids, docked grids). May or may not list the grid itself.</param>
     /// <param name="isPlayers">True for a grid the player owns.</param>
-    public static PlayerGridChoice<TGrid> Choose<TGrid>(
-        IEnumerable<TGrid?> anchors,
+    public static PlayerGridChoice<TGrid> ForAimed<TGrid>(
+        TGrid? aimed,
         Func<TGrid, IEnumerable<TGrid>> connected,
         Func<TGrid, bool> isPlayers)
         where TGrid : class
     {
-        var sawGrid = false;
-        var tried = new HashSet<TGrid>();
-        foreach (var anchor in anchors)
-        {
-            if (anchor is null || !tried.Add(anchor)) continue;
-            sawGrid = true;
-
-            var group = new List<TGrid> { anchor };
-            group.AddRange(connected(anchor));
-            var owned = group.Distinct().Where(isPlayers).ToList();
-            if (owned.Count > 0) return new PlayerGridChoice<TGrid>(PlayerGridStatus.Found, owned);
-        }
-        return new PlayerGridChoice<TGrid>(sawGrid ? PlayerGridStatus.NotOwned : PlayerGridStatus.NoGrid, []);
-    }
-    /// <summary>
-    /// Fallback when the player is not in, on or aiming at any grid: the nearest grid the player owns
-    /// within <paramref name="maxDistance"/>, whose owned group (it plus its connected grids) has a
-    /// production block, and that group's owned grids, nearest grid first. Grids of others are never
-    /// chosen, and nothing farther than the limit is, so a queue never lands on a far-away ship.
-    /// NoGrid when no grid qualifies.
-    /// </summary>
-    /// <param name="grids">Candidate grids with their distance to the player (or to what they aim at).</param>
-    /// <param name="hasProduction">True for a grid with at least one production block on it.</param>
-    public static PlayerGridChoice<TGrid> Nearest<TGrid>(
-        IEnumerable<(TGrid Grid, double Distance)> grids,
-        double maxDistance,
-        Func<TGrid, IEnumerable<TGrid>> connected,
-        Func<TGrid, bool> isPlayers,
-        Func<TGrid, bool> hasProduction)
-        where TGrid : class
-    {
-        foreach (var (grid, _) in grids.Where(g => g.Distance <= maxDistance && isPlayers(g.Grid)).OrderBy(g => g.Distance))
-        {
-            var group = new List<TGrid> { grid };
-            group.AddRange(connected(grid));
-            var owned = group.Distinct().Where(isPlayers).ToList();
-            if (owned.Any(hasProduction)) return new PlayerGridChoice<TGrid>(PlayerGridStatus.Found, owned);
-        }
-        return new PlayerGridChoice<TGrid>(PlayerGridStatus.NoGrid, []);
-    }
-
-    /// <summary>
-    /// The grids for an aimed projection, the first that has a production block of: the grid the
-    /// projection is attached to (<paramref name="parent"/>, null when free) with its connected owned
-    /// grids; the player's own grids as <see cref="Choose"/> finds them from <paramref name="anchors"/>;
-    /// the nearest owned grids (<see cref="Nearest"/>). When none has one, what <see cref="Choose"/>
-    /// found, so the player is told which grid lacks a production block, or why there is no grid.
-    /// </summary>
-    public static PlayerGridChoice<TGrid> ForProjection<TGrid>(
-        TGrid? parent,
-        IEnumerable<TGrid?> anchors,
-        IEnumerable<(TGrid Grid, double Distance)> nearby,
-        double maxDistance,
-        Func<TGrid, IEnumerable<TGrid>> connected,
-        Func<TGrid, bool> isPlayers,
-        Func<TGrid, bool> hasProduction)
-        where TGrid : class
-    {
-        if (parent is not null)
-        {
-            var attached = Nearest([(parent, 0d)], 0, connected, isPlayers, hasProduction);
-            if (attached.Status == PlayerGridStatus.Found) return attached;
-        }
-        var own = Choose(anchors, connected, isPlayers);
-        if (own.Status == PlayerGridStatus.Found && own.Grids.Any(hasProduction)) return own;
-        var near = Nearest(nearby, maxDistance, connected, isPlayers, hasProduction);
-        return near.Status == PlayerGridStatus.Found ? near : own;
+        if (aimed is null) return new PlayerGridChoice<TGrid>(PlayerGridStatus.NoGrid, []);
+        if (!isPlayers(aimed)) return new PlayerGridChoice<TGrid>(PlayerGridStatus.NotOwned, []);
+        var grids = new List<TGrid> { aimed };
+        grids.AddRange(connected(aimed).Where(isPlayers));
+        return new PlayerGridChoice<TGrid>(PlayerGridStatus.Found, grids.Distinct().ToList());
     }
 }
