@@ -1,0 +1,69 @@
+# se2-auto-fabrication
+
+<!-- Minimum docs for a PUBLIC repo, created on 2026-12-30. Everything here is public: no internal
+     names, hosts, private repos, secrets or personal contact details. The slots marked TO FILL IN
+     are filled in by this project's session in its first turn, measured against the repo. -->
+
+## Goal
+
+**Space Engineers 2 plugin that reads a blueprint and automatically queues fabrication of all its components.**
+
+TO FILL IN: two or three more lines on what it does and, above all, **whose problem it solves**.
+
+## Scope
+
+**In:** TO FILL IN.
+
+**Out on purpose:** TO FILL IN. What is left out is not a gap and is never counted as one.
+
+## How work starts here: epics up to the MVP, and always iterative
+
+1. **Define EPICS, and only up to the MVP.** An epic that tries to cover the whole product breaks
+   the rule; it is not "ambitious".
+2. **Work is ALWAYS iterative**: deliver a round that works, improve it afterwards. Never a complete
+   plan before starting.
+3. **Epics are DRAFTED and SHOWN to the owner BEFORE they are created.** The owner confirms, and only
+   then are they created.
+4. **The order inside the project is the owner's**, not technical convenience.
+
+## What belongs to the owner, and what is yours
+
+**Nobody opens an issue in someone else's repo, and nobody labels one there either.** Inside this
+repo:
+
+| Action | Who |
+|---|---|
+| Ordering and working the open issues | **You**, without asking |
+| Opening an issue in this repo | **The owner**, unless written authorisation is cited here. Otherwise, propose it and carry on with something else |
+| Adding or removing a LABEL | **The owner** |
+| Money, credentials, deleting (repo, package, image, someone else's branch) | **The owner** |
+| Creating a new repo | **The owner** |
+| Releases, publishing packages, writing to people outside | **The owner** authorises first. Draft it and show it |
+
+If a consequence is paid by someone other than you, it is not yours. **What is the owner's does not
+block you: say it and carry on** with what does not depend on it.
+
+## This repo is PUBLIC
+
+Everything written here — code, issues, comments, PRs, commit messages, docs — is **in English** and
+is **public**. Never write: internal hostnames, paths of a private machine, names of private repos,
+secret names, tokens, or anyone's personal email. Commits use the GitHub `noreply` address.
+
+## State lives in GitHub, not in this file
+
+**Open issues are the state; closed ones are the history.** This file only holds what will still be
+true tomorrow without anyone editing it. No `PLAN.md`, `TODO.md` or status files.
+
+On start: `gh issue list --state open`, and **re-measure before touching anything**.
+
+## Delivery
+
+To the main branch **only through a PR with green CI**; no direct push and no `--force`. Each task in
+its own worktree (`git worktree add .claude/worktrees/<branch> -b <branch> origin/main`), never in the
+main checkout.
+
+## Quality gates
+
+TO FILL IN with the gates this repo really has (measured, not aspirational). **The gate is the exit
+code, not the score**, and a pipe after a gate erases its verdict. A gate that has never been seen
+going red proves nothing.
