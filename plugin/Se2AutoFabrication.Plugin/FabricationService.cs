@@ -5,30 +5,49 @@ namespace Se2AutoFabrication.Plugin;
 /// <summary>Outcome of one run; <c>Message</c> is what the player is shown.</summary>
 public sealed record FabricationResult(
     string Message,
-    ProductionPlan? Plan,
+    TopLevelPlan? Plan,
     IReadOnlyList<string> Refused);
 
-/// <summary>Grid to component totals to production plan to assembler queue. Game-free.</summary>
-public sealed class FabricationService(IGridReader grid, IAssemblerLocator locator, INotifier notifier)
+/// <summary>
+/// Blueprint to component totals to assembler queue. Game-free.
+/// Only the components the blueprint needs are queued (<see cref="RecipeExpander.TopLevel"/>): an SE2
+/// converter requests the intermediates of its queued recipes from connected converters itself
+/// (ItemConverterComponent.UpdateChildRequests), so queuing them here would double them.
+/// </summary>
+public sealed class FabricationService(
+    IBlueprintSource blueprint,
+    IBlockCatalog catalog,
+    IAssemblerLocator locator,
+    INotifier notifier)
 {
     public FabricationResult Run()
     {
-        var assembler = locator.Find();
-        if (assembler is null)
-            return Done("No assembler selected or aimed at.", null, []);
-
-        var counts = grid.CountBlocks();
+        var counts = blueprint.CountBlocks();
+        if (counts is null)
+            return Done("No blueprint loaded.", null, []);
         if (counts.Count == 0)
-            return Done("No blocks found on the grid.", null, []);
+            return Done($"Blueprint {blueprint.Name} has no blocks.", null, []);
 
-        ProductionPlan plan;
+        Dictionary<string, int> totals;
         try
         {
-            var costs = grid.GetBlockCosts(counts.Keys);
-            var totals = ComponentAggregator.Aggregate(counts, costs);
-            plan = RecipeExpander.Expand(totals, assembler.GetRecipes());
+            totals = ComponentAggregator.Aggregate(counts, catalog.GetBlockCosts(counts.Keys));
         }
-        catch (Exception e) when (e is KeyNotFoundException or InvalidOperationException)
+        catch (KeyNotFoundException e)
+        {
+            return Done($"Cannot read blueprint {blueprint.Name}: {e.Message}", null, []);
+        }
+
+        var assembler = locator.Find(totals.Keys);
+        if (assembler is null)
+            return Done("No assembler found.", null, []);
+
+        TopLevelPlan plan;
+        try
+        {
+            plan = RecipeExpander.TopLevel(totals, assembler.GetRecipes());
+        }
+        catch (InvalidOperationException e)
         {
             return Done($"Cannot build a plan: {e.Message}", null, []);
         }
@@ -41,14 +60,13 @@ public sealed class FabricationService(IGridReader grid, IAssemblerLocator locat
             else refused.Add(run.RecipeId);
         }
 
-        var raw = string.Join(", ", plan.RawMaterials.OrderBy(kv => kv.Key).Select(kv => $"{kv.Value} {kv.Key}"));
-        var message = $"Queued {queued} recipe(s) on {assembler.Name}."
+        var message = $"Queued {queued} recipe(s) for {blueprint.Name} on {assembler.Name}."
             + (refused.Count > 0 ? $" Refused: {string.Join(", ", refused)}." : "")
-            + (raw.Length > 0 ? $" Raw materials needed: {raw}." : "");
+            + (plan.Unproducible.Count > 0 ? $" {plan.Unproducible.Count} component(s) this assembler cannot make." : "");
         return Done(message, plan, refused);
     }
 
-    private FabricationResult Done(string message, ProductionPlan? plan, IReadOnlyList<string> refused)
+    private FabricationResult Done(string message, TopLevelPlan? plan, IReadOnlyList<string> refused)
     {
         notifier.Info(message);
         return new FabricationResult(message, plan, refused);

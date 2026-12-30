@@ -15,6 +15,9 @@ public sealed record RecipeRun(string RecipeId, int Runs, double? TotalSeconds);
 /// <summary>Runs in dependency order (inputs before the recipes that consume them) and raw materials needed.</summary>
 public sealed record ProductionPlan(IReadOnlyList<RecipeRun> Runs, Dictionary<string, int> RawMaterials);
 
+/// <summary>Runs to queue for the requested items only, and the requested items no recipe produces.</summary>
+public sealed record TopLevelPlan(IReadOnlyList<RecipeRun> Runs, Dictionary<string, int> Unproducible);
+
 /// <summary>Expands component totals into a production plan. Game-independent.</summary>
 public static class RecipeExpander
 {
@@ -75,5 +78,49 @@ public static class RecipeExpander
             .Where(kv => !producer.ContainsKey(kv.Key) && kv.Value > 0)
             .ToDictionary(kv => kv.Key, kv => kv.Value);
         return new ProductionPlan(plan, raw);
+    }
+
+    /// <summary>
+    /// Sizes only the recipes that directly produce a requested item, without expanding their inputs.
+    /// Use this when the game cascades sub-recipes itself (SE2 converters request their own
+    /// intermediates from connected converters), so queuing intermediates would double them.
+    /// </summary>
+    /// <param name="totals">Item id to amount needed.</param>
+    /// <param name="recipes">Recipe id to recipe.</param>
+    /// <exception cref="InvalidOperationException">Two recipes produce the same requested item.</exception>
+    public static TopLevelPlan TopLevel(
+        IReadOnlyDictionary<string, int> totals,
+        IReadOnlyDictionary<string, Recipe> recipes)
+    {
+        var producer = new Dictionary<string, string>();
+        foreach (var (id, recipe) in recipes)
+            foreach (var (item, perRun) in recipe.Outputs)
+            {
+                if (perRun <= 0 || !totals.ContainsKey(item)) continue;
+                if (producer.TryGetValue(item, out var other))
+                    throw new InvalidOperationException(
+                        $"Item '{item}' is produced by more than one recipe ('{other}' and '{id}').");
+                producer[item] = id;
+            }
+
+        var runsById = new Dictionary<string, int>();
+        var unproducible = new Dictionary<string, int>();
+        foreach (var (item, amount) in totals)
+        {
+            if (amount <= 0) continue;
+            if (!producer.TryGetValue(item, out var id))
+            {
+                unproducible[item] = amount;
+                continue;
+            }
+            var perRun = recipes[id].Outputs[item];
+            runsById[id] = Math.Max(runsById.GetValueOrDefault(id), (amount + perRun - 1) / perRun);
+        }
+
+        var runs = runsById
+            .OrderBy(kv => kv.Key, StringComparer.Ordinal)
+            .Select(kv => new RecipeRun(kv.Key, kv.Value, recipes[kv.Key].Seconds * kv.Value))
+            .ToList();
+        return new TopLevelPlan(runs, unproducible);
     }
 }
