@@ -44,7 +44,7 @@ internal static class GameBlueprints
     }
 
     /// <summary>Reads the most recently edited local blueprint. Null when there is none or it fails to load.</summary>
-    public static async Task<LoadedBlueprint?> LoadLatestAsync(IBlueprints blueprints, object lifetime)
+    public static async Task<LoadedBlueprint?> LoadLatestAsync(IBlueprints blueprints)
     {
         // VERIFIED-SIGNATURE (game 4.1.1.97): IAsyncEnumerable<Blueprint> IBlueprints.EnumerateAllAsync(
         //   UGCEnumerationFlags flags, bool forceRefresh); UGCEnumerationFlags.IncludeLocal;
@@ -58,8 +58,14 @@ internal static class GameBlueprints
 
         // VERIFIED-SIGNATURE (game 4.1.1.97): Keen Task<BlueprintEntityBundle> Blueprint.TryLoadGridAsync(object lifetime);
         //   BlueprintEntityBundle.Bundle (EntityBundle).
-        // UNVERIFIED: what "lifetime" must be; an owner object whose lifetime bounds the load is assumed.
-        var loaded = await latest.TryLoadGridAsync(lifetime);
+        // The lifetime is the blueprint system itself, as in the game: BlueprintSystemComponent builds
+        //   every Blueprint with itself as the blueprint-system lifetime, and BlueprintActionHandler runs
+        //   its blueprint tasks under Task.SetLifetime(_blueprintSystem). It is a DCS Component, so the
+        //   game resolves EntityLifetimeAdapter for it (the load is cancelled when its entity leaves the
+        //   scene). A Session has no lifetime adapter and throws "No lifetime adapter found".
+        // VERIFIED-SIGNATURE (game 4.1.1.97): class BlueprintSystemComponent : Component, IBlueprints;
+        //   Component is [WithLifetimeAdapter(typeof(EntityLifetimeAdapter))].
+        var loaded = await latest.TryLoadGridAsync(blueprints);
         if (loaded?.Bundle is null) return null;
 
         // VERIFIED-SIGNATURE (game 4.1.1.97): BlueprintMetadata.BaseMetadata (UGCBaseMetadata?), UGCBaseMetadata.Title.

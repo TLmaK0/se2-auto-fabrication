@@ -16,7 +16,7 @@ using Se2AutoFabrication.Core;
 
 namespace Se2AutoFabrication.Plugin;
 
-// The ONLY file, with HotkeyPatch.cs and Plugin.cs, that talks to the game. It compiles against
+// The ONLY file, with Hotkey.cs, GameBlueprints.cs and Plugin.cs, that talks to the game. It compiles against
 // game 4.1.1.97 but has NOT been run in game yet.
 //   VERIFIED-SIGNATURE (game 4.1.1.97): the member exists with this signature, read from the game
 //     assemblies' metadata. Says nothing about runtime behaviour.
@@ -27,6 +27,16 @@ namespace Se2AutoFabrication.Plugin;
 /// <summary>Finds the client and server world sessions. Logic adapted from Keen's core/Sessions.cs (MIT).</summary>
 internal static class GameSessions
 {
+    /// <summary>The client session (UI, input, client blueprint system). Null in a menu.</summary>
+    public static Session? FindClient()
+    {
+        // VERIFIED-SIGNATURE (game 4.1.1.97): as in FindServer.
+        // UNVERIFIED: Scene.UserObject is the GameCoreScene (Keen's Sessions.cs).
+        var engine = Singleton<VRageCore>.Instance.Engine;
+        if (engine?.Scene?.UserObject is not GameCoreScene core) return null;
+        return core.GameClient?.TryGet<WorldSessionComponent>()?.OwnedSession;
+    }
+
     /// <summary>The authoritative (server) session: in single player, the in-process one. Null in a menu or as a client of someone else's game.</summary>
     public static Session? FindServer()
     {
