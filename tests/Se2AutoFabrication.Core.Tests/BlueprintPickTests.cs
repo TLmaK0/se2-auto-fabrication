@@ -17,11 +17,13 @@ public class BlueprintPickTests
     }
 
     [Fact]
-    public void Aimed_label_says_it_is_the_projection_aimed_at()
+    public void Aimed_label_is_the_projection_label_unchanged()
     {
+        // The aimed projection builds its own label (ProjectionLabel), so it is not wrapped again.
         var pick = BlueprintPick.Choose("Ghost", null, null, BlueprintScreen.NotOpen<string>());
+        var label = ProjectionLabel.Describe(null, "Base");
 
-        Assert.Equal("'Ghost' (projection you are aiming at)", pick.Describe("Ghost"));
+        Assert.Equal("the projection you are aiming at (attached to 'Base')", pick.Describe(label));
     }
 
     [Fact]

@@ -12,6 +12,7 @@ using Keen.Game2.Simulation.WorldObjects.Shared;
 using Keen.Game2.Simulation.WorldObjects.Tools;
 using Keen.VRage.Core;
 using Keen.VRage.Core.Game.Components;
+using Keen.VRage.Core.Game.Data;
 using Keen.VRage.Core.Game.Systems;
 using Keen.VRage.DCS.Components;
 using Keen.VRage.DCS.Definitions;
@@ -265,10 +266,20 @@ internal sealed class GameConverter(ItemConverterComponent converter) : IConvert
 /// <summary>
 /// The converters on the local player's grid: the grid they sit in, stand on or aim at, plus every
 /// grid connected to it, keeping only the grids the player owns (Core's <see cref="PlayerGrids"/>).
+/// For an aimed projection (<paramref name="production"/> not null) the first with a production block
+/// of: the grid it is attached to and its connected grids, the player's grids as above, the nearest
+/// owned grid within <see cref="NearbyLimit"/> of the player or of the projection (Core's
+/// <see cref="PlayerGrids.ForProjection"/>).
 /// Which converter gets which item is Core's <see cref="ConverterChoice"/>.
 /// </summary>
-internal sealed class GameConverterLocator(Session client, Session server) : IConverterLocator
+internal sealed class GameConverterLocator(Session client, Session server, ProductionHint? production = null) : IConverterLocator
 {
+    /// <summary>
+    /// How near an owned grid must be to the player or the aimed projection to receive the queue when
+    /// the player is on no grid, in metres. Small on purpose: a queue never lands on a far-away ship.
+    /// </summary>
+    internal const double NearbyLimit = 50;
+
     public ConverterSearch FindAll()
     {
         // VERIFIED-SIGNATURE (game 4.1.1.97): Session.Scene, Scene.IsCurrentThreadDCS().
@@ -288,9 +299,14 @@ internal sealed class GameConverterLocator(Session client, Session server) : ICo
         if (players is null) return new([], "Local player not found; nothing queued.");
         var me = players.LocalPlayerIdentity;
 
-        var choice = PlayerGrids.Choose(Anchors(me), Connected, grid => IsOwnedBy(grid.Entity, me));
+        bool IsMine(CubeGridComponent grid) => IsOwnedBy(grid.Entity, me);
+        var choice = production is null
+            ? PlayerGrids.Choose(Anchors(me), Connected, IsMine)
+            : PlayerGrids.ForProjection(production.Parent, Anchors(me), Nearby(me, production.Point), NearbyLimit, Connected, IsMine, HasProduction);
         switch (choice.Status)
         {
+            case PlayerGridStatus.NoGrid when production is not null:
+                return new([], $"You are not in, on or aiming at a grid, and no grid of yours with a production block is within {NearbyLimit:0} m; nothing queued.");
             case PlayerGridStatus.NoGrid:
                 return new([], "You are not in, on or aiming at a grid; nothing queued.");
             case PlayerGridStatus.NotOwned:
@@ -373,6 +389,37 @@ internal sealed class GameConverterLocator(Session client, Session server) : ICo
                     yield return GridOf(entity);
             yield return GridOf(character.TryGet<InteractedEntityProviderServerComponent>()?.InteractedEntity);
         }
+    }
+
+    /// <summary>Every grid the player owns, with its distance to the player or to <paramref name="point"/>, whichever is nearer.</summary>
+    private IEnumerable<(CubeGridComponent Grid, double Distance)> Nearby(IdentityId me, Vector3D point)
+    {
+        // VERIFIED-SIGNATURE (game 4.1.1.97): static BoundingBoxD BoundingBoxData.GetWorldAABB(Entity);
+        //   double BoundingBoxD.Distance(in Vector3D) (0 inside); WorldTransform
+        //   CharacterApproximateToolOriginProviderComponent.WorldTransform (see AimedProjectionReader).
+        // UNVERIFIED (live): GetWorldAABB on a grid entity is the grid's world box (it was read live on
+        //   projection entities only).
+        var players = new List<Vector3D> { point };
+        foreach (var character in server.GetEntitiesOfType<CharacterComponent>())
+        {
+            if (character is null || !IsOwnedBy(character, me)) continue;
+            if (character.TryGet<CharacterLifeComponent>() is { IsAlive: false }) continue;
+            if (character.Components.OfType<CharacterApproximateToolOriginProviderComponent>().FirstOrDefault() is { } origin)
+                players.Add(origin.WorldTransform.Position);
+        }
+        foreach (var entity in server.GetEntitiesOfType<CubeGridComponent>())
+        {
+            if (entity is null || !IsOwnedBy(entity, me) || entity.TryGet<CubeGridComponent>() is not { } grid) continue;
+            var box = BoundingBoxData.GetWorldAABB(entity);
+            yield return (grid, players.Min(p => box.Distance(in p)));
+        }
+    }
+
+    private static bool HasProduction(CubeGridComponent grid)
+    {
+        var any = false;
+        grid.VisitAllBlocksWithComponent<ItemConverterComponent>(_ => any = true, false);
+        return any;
     }
 
     // VERIFIED-SIGNATURE (game 4.1.1.97): IEnumerable<Entity> CubeGridComponent.GetAllGridsInShip().

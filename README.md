@@ -51,8 +51,9 @@ ignores a second `-plugins:`.
 
 In a single-player world, pick the blueprint you want to build, stand on, sit in or aim at your own
 grid, and press **Ctrl+F9**. Ctrl+F9 takes, in order: the placed, unfinished blueprint you are
-aiming at (its projection, or the partly built grid it is attached to), for which only what is still
-missing to finish it is queued; else the blueprint you are holding for placement
+aiming at (its ghost blocks; aiming at a real grid never picks the projections attached to it), for
+which only its unbuilt blocks are queued, on the production blocks of the grid it is attached to, or of
+your own grids, or of your nearest grid within 50 m; else the blueprint you are holding for placement
 (after "place" in the blueprint screen, or from a blueprint toolbar slot), else the last blueprint you
 held for placement this session (so you can place it first and press Ctrl+F9 afterwards), else the
 one selected in the open blueprint screen. If none applies, nothing is queued. The message says which
