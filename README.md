@@ -13,17 +13,17 @@ TO FILL IN: what it does, in the words of the person who has the problem. Not th
 
 ## Status
 
-TO FILL IN, and the honest answer at the start is usually *"nothing works yet"*. One line, and a
-link to the open issues, which are the real status:
+Nothing works yet: the repo holds only these docs (measured at commit 0e588d9: no source, no tests,
+no CI, no open issues). The real status is the open issues:
 
 - Open work: `gh issue list --state open`
 
 ## Install and run
 
-TO FILL IN with commands that have actually been run on this machine, copy-paste exact. A command
-that was never run is not documentation.
+Nothing to install or run yet: there is no code. This section is filled in when the first
+iteration exists and its commands have been run.
 
 ## Quality gates
 
-TO FILL IN once the gates exist and have been seen going red. Until then, say they do not exist —
-claiming a gate that has never failed is the defect this house measures most often.
+None exist yet (no lint, tests or CI configured). They will be listed here once they exist and
+have been seen going red.

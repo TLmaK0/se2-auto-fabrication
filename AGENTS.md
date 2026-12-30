@@ -64,6 +64,7 @@ main checkout.
 
 ## Quality gates
 
-TO FILL IN with the gates this repo really has (measured, not aspirational). **The gate is the exit
+**None yet** (measured at 0e588d9: no lint, tests or CI configured). Add each gate here when it
+exists and has been seen going red. **The gate is the exit
 code, not the score**, and a pipe after a gate erases its verdict. A gate that has never been seen
 going red proves nothing.
