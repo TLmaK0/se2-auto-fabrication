@@ -196,4 +196,78 @@ public class HotkeyFlowTests
             "The memorized projection 'Rover' is finished; nothing queued, forgotten.",
             HotkeyMessages.ProjectionFinished("Rover"));
     }
+    [Fact]
+    public void Transfer_moves_what_is_memorized_to_the_aimed_ship()
+    {
+        var flow = Flow();
+        var memorized = flow.Press(Session, Context(projection: "Ghost")).Target;
+
+        var decision = flow.PressTransfer(Session, "ExampleShip");
+
+        Assert.Equal(HotkeyStep.Transfer, decision.Step);
+        Assert.Equal(memorized, decision.Target);
+        Assert.Equal("ExampleShip", decision.Grid);
+    }
+
+    [Fact]
+    public void Transfer_keeps_what_is_memorized_so_a_second_press_moves_only_what_is_still_missing()
+    {
+        var flow = Flow();
+        flow.Press(Session, Context(held: "Held"));
+
+        flow.PressTransfer(Session, "ExampleShip");
+        var second = flow.PressTransfer(Session, "ExampleShip");
+
+        Assert.Equal(HotkeyStep.Transfer, second.Step);
+        Assert.Equal("Held", flow.Memorized(Session)?.Target);
+    }
+
+    [Fact]
+    public void Transfer_with_nothing_memorized_explains_how_to_memorize()
+    {
+        var decision = Flow().PressTransfer(Session, "ExampleShip");
+
+        Assert.Equal(HotkeyStep.Explain, decision.Step);
+        Assert.Equal(HotkeyMessages.NothingMemorizedToMove, decision.Message);
+    }
+
+    [Fact]
+    public void Transfer_aiming_at_nothing_asks_to_aim_at_a_ship()
+    {
+        var flow = Flow();
+        flow.Press(Session, Context(projection: "Ghost"));
+
+        var decision = flow.PressTransfer(Session, null);
+
+        Assert.Equal(HotkeyStep.Explain, decision.Step);
+        Assert.Equal(HotkeyMessages.AimAtShip("Ghost", TargetKind.Projection), decision.Message);
+    }
+
+    [Fact]
+    public void Transfer_in_another_session_forgets_what_was_memorized()
+    {
+        var flow = Flow();
+        flow.Press(Session, Context(projection: "Ghost"));
+
+        var decision = flow.PressTransfer(OtherSession, "ExampleShip");
+
+        Assert.Equal(HotkeyStep.Explain, decision.Step);
+        Assert.Equal(HotkeyMessages.NothingMemorizedToMove, decision.Message);
+    }
+
+    [Fact]
+    public void Transfer_without_a_session_explains_how_to_start()
+    {
+        var decision = Flow().PressTransfer(null, "ExampleShip");
+
+        Assert.Equal(HotkeyMessages.HowToStart, decision.Message);
+    }
+
+    [Fact]
+    public void Aim_at_ship_message_names_the_target_and_the_key()
+    {
+        Assert.Equal(
+            "'Rover' (blueprint) is memorized: aim at a ship of yours connected to your base and press Ctrl+F10 to move its components into it.",
+            HotkeyMessages.AimAtShip("Rover", TargetKind.Blueprint));
+    }
 }

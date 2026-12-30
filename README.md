@@ -13,6 +13,8 @@ Two presses of **Ctrl+F9**: first tell it what to build (aim at a projection, or
 then where to build it (aim at your base or one of its production blocks). The plugin works out
 every component still missing and queues it on the assemblers and smelters of that grid and the
 grids connected to it, so you do not have to add each component to each production queue by hand.
+With something memorized, **Ctrl+F10** on a ship docked to your base loads that ship with the
+components it needs from the base.
 
 ## Status
 
@@ -82,6 +84,24 @@ Every message is also written to the game log, for example `Queued 'ExampleMiner
 components missing, 9 recipe(s), 8 on Smelter250, 1 on Assembler500.` The plugin uses only the
 game's standard public plugin API: no Harmony, no patching. More detail in
 [plugin/README.md](plugin/README.md).
+
+### Load a ship: Ctrl+F10
+
+With something memorized (step 1 above), aim at a ship of yours that is connected to your base by
+conveyor (docked by a connector, for example) and press **Ctrl+F10**. What the memorized target
+needs now (for a projection, what it still lacks; for a blueprint, its full cost), minus what the
+ship already holds, is moved into the ship's own inventories (cargo containers, connectors...; not
+its production blocks, and not the grids it is docked to). It comes from the inventories of your
+other grids that the ship reaches through conveyors, the same rule the game's inventory screen
+uses, so nothing is moved between grids that are not connected. Cargo is used before production
+output inventories, and a production block's input inventory is never emptied, so no running recipe
+is starved. The message says what happened, for example
+
+`Moved to 'ExampleShip': Steel Plate 120/161, Motor 6/10. Missing in base: Motor x4. No room: Glass x3.`
+
+A partial move is kept; pressing Ctrl+F10 again later moves only what is still missing. A ship that
+is not connected, a grid that is not yours, aiming at nothing, or nothing memorized each get a
+message saying what to do.
 
 ## Quality gates
 

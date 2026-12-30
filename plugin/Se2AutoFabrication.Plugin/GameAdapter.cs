@@ -25,7 +25,7 @@ using Se2AutoFabrication.Core;
 
 namespace Se2AutoFabrication.Plugin;
 
-// The ONLY files that talk to the game are this one, Hotkey.cs, GameBlueprints.cs, the *Reader.cs files and Plugin.cs. It compiles against
+// The ONLY files that talk to the game are this one, Hotkey.cs, GameBlueprints.cs, GameShipTransfer.cs, the *Reader.cs files and Plugin.cs. It compiles against
 // game 4.1.1.97 but has NOT been run in game yet.
 //   VERIFIED-SIGNATURE (game 4.1.1.97): the member exists with this signature, read from the game
 //     assemblies' metadata. Says nothing about runtime behaviour.
@@ -201,7 +201,7 @@ internal sealed class GameItemCatalog : IItemCatalog
         return string.IsNullOrWhiteSpace(name) ? itemId : name;
     }
 
-    private static ItemDefinition? Find(string itemId) =>
+    internal static ItemDefinition? Find(string itemId) =>
         Guid.TryParse(itemId, out var guid)
         && Singleton<DefinitionManager>.Instance.TryGetDefinition<Definition>(guid, out var definition)
             ? definition as ItemDefinition // see FindBlock: a typed lookup throws on a type mismatch
@@ -434,7 +434,7 @@ internal sealed class GameConverterLocator(Session client, Session server, Aimed
     //   (no rotor, hinge or piston on them) it lists all four grids, the grid itself included; for a
     //   lone grid it lists only that grid.
     // UNVERIFIED: grids joined by a rotor, hinge or piston are listed too.
-    private static IEnumerable<CubeGridComponent> Connected(CubeGridComponent grid) =>
+    internal static IEnumerable<CubeGridComponent> Connected(CubeGridComponent grid) =>
         grid.GetAllGridsInShip().Select(e => e?.TryGet<CubeGridComponent>()).OfType<CubeGridComponent>();
 
     // Seen in game 4.1.1.97 through the dev bridge: ownership is on the grid entity (an
