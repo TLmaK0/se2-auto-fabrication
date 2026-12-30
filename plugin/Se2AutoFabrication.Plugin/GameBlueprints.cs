@@ -43,19 +43,31 @@ internal static class GameBlueprints
         return null;
     }
 
-    /// <summary>Reads the most recently edited local blueprint. Null when there is none or it fails to load.</summary>
-    public static async Task<LoadedBlueprint?> LoadLatestAsync(IBlueprints blueprints)
+    /// <summary>The most recently edited local blueprint, not yet loaded. Null when there is none.</summary>
+    public static async Task<Blueprint?> FindLatestAsync(IBlueprints blueprints)
     {
         // VERIFIED-SIGNATURE (game 4.1.1.97): IAsyncEnumerable<Blueprint> IBlueprints.EnumerateAllAsync(
         //   UGCEnumerationFlags flags, bool forceRefresh); UGCEnumerationFlags.IncludeLocal;
         //   Blueprint.Meta (BlueprintMetadata); BlueprintMetadata.LastEdited (DateTime).
-        // UNVERIFIED: "latest edited local blueprint" is an MVP choice; there is no picker yet.
+        // The fallback when nothing is selected in the blueprint screen (see BlueprintScreenReader).
         Blueprint? latest = null;
         await foreach (var blueprint in blueprints.EnumerateAllAsync(UGCEnumerationFlags.IncludeLocal, false))
             if (blueprint is not null && (latest is null || blueprint.Meta.LastEdited > latest.Meta.LastEdited))
                 latest = blueprint;
-        if (latest is null) return null;
+        return latest;
+    }
 
+    /// <summary>The name the player sees for a blueprint: its title, or its id when it has none.</summary>
+    public static string NameOf(Blueprint blueprint)
+    {
+        // VERIFIED-SIGNATURE (game 4.1.1.97): BlueprintMetadata.BaseMetadata (UGCBaseMetadata?), UGCBaseMetadata.Title.
+        var name = blueprint.Meta.BaseMetadata?.Title;
+        return string.IsNullOrWhiteSpace(name) ? blueprint.Id.ToString() : name;
+    }
+
+    /// <summary>Reads a blueprint's grid into block counts, shown to the player as <paramref name="label"/>. Null when it fails to load.</summary>
+    public static async Task<LoadedBlueprint?> LoadAsync(Blueprint blueprint, IBlueprints blueprints, string label)
+    {
         // VERIFIED-SIGNATURE (game 4.1.1.97): Keen Task<BlueprintEntityBundle> Blueprint.TryLoadGridAsync(object lifetime);
         //   BlueprintEntityBundle.Bundle (EntityBundle).
         // The lifetime is the blueprint system itself, as in the game: BlueprintSystemComponent builds
@@ -65,12 +77,11 @@ internal static class GameBlueprints
         //   scene). A Session has no lifetime adapter and throws "No lifetime adapter found".
         // VERIFIED-SIGNATURE (game 4.1.1.97): class BlueprintSystemComponent : Component, IBlueprints;
         //   Component is [WithLifetimeAdapter(typeof(EntityLifetimeAdapter))].
-        var loaded = await latest.TryLoadGridAsync(blueprints);
+        // A selected blueprint comes from the terminal's own IBlueprints (owningSession.Get<IBlueprints>()),
+        //   the same service Find returns, so the same lifetime applies.
+        var loaded = await blueprint.TryLoadGridAsync(blueprints);
         if (loaded?.Bundle is null) return null;
-
-        // VERIFIED-SIGNATURE (game 4.1.1.97): BlueprintMetadata.BaseMetadata (UGCBaseMetadata?), UGCBaseMetadata.Title.
-        var name = latest.Meta.BaseMetadata?.Title;
-        return new LoadedBlueprint(string.IsNullOrWhiteSpace(name) ? latest.Id.ToString() : name, CountBlocks(loaded.Bundle));
+        return new LoadedBlueprint(label, CountBlocks(loaded.Bundle));
     }
 
     /// <summary>Block id (the block's EntityCompositeDefinition Guid) to count, over every root grid of the bundle.</summary>
