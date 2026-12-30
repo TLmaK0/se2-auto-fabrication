@@ -27,23 +27,32 @@ public interface IBlockCatalog
     IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> GetBlockCosts(IEnumerable<string> blockIds);
 }
 
-/// <summary>The assembler that will receive the queue.</summary>
-public interface IAssemblerTarget
+/// <summary>Item facts the converter choice needs, from the game's item definitions.</summary>
+public interface IItemCatalog
+{
+    /// <summary>True when the item is a raw material (in game: an ore). Unknown items are not.</summary>
+    bool IsRawMaterial(string itemId);
+
+    /// <summary>The name the player sees for the item; the id itself when it is unknown.</summary>
+    string DisplayName(string itemId);
+}
+
+/// <summary>One production block (assembler, smelter, refinery...) that can receive a queue.</summary>
+public interface IConverterTarget
 {
     string Name { get; }
 
-    /// <summary>Recipes this assembler can run, keyed by a stable recipe id.</summary>
+    /// <summary>Recipes this converter can run, keyed by a stable recipe id.</summary>
     IReadOnlyDictionary<string, Recipe> GetRecipes();
 
-    /// <summary>Queues a recipe; false when the assembler refused (for example a full queue).</summary>
+    /// <summary>Queues a recipe; false when the converter refused (for example a full queue).</summary>
     bool TryEnqueue(string recipeId, int runs);
 }
 
-/// <summary>Finds the assembler to use. Null when there is none.</summary>
-public interface IAssemblerLocator
+/// <summary>Lists the converters that may receive the queue. Empty when there is none.</summary>
+public interface IConverterLocator
 {
-    /// <param name="neededItems">Item ids to produce, so the locator can prefer an assembler that makes them.</param>
-    IAssemblerTarget? Find(IReadOnlyCollection<string> neededItems);
+    IReadOnlyList<IConverterTarget> FindAll();
 }
 
 /// <summary>Player-visible feedback.</summary>

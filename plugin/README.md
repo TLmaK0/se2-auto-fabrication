@@ -34,13 +34,21 @@ SpaceEngineers2.exe "-plugins:<full path>\Se2AutoFabrication.dll"
 ## What it does (MVP)
 
 Blueprint (block counts), to component totals (`ComponentAggregator`), to the recipes that directly make those
-components (`RecipeExpander.TopLevel`), to the assembler queue. Only top-level components are
+components (`RecipeExpander.TopLevel`), to the queues of the converters that can make them. Only top-level components are
 queued: an SE2 converter requests the intermediates of its queued recipes from connected
 converters itself (`ItemConverterComponent.UpdateChildRequests`), so queuing them too would double
 them.
 
-- The assembler is the converter, on any grid of the server session, whose recipes make the most
-  of the needed components. Aiming at or selecting a block is not used yet.
+- Each component goes to one converter, on any grid of the server session, that can make it
+  (`ConverterChoice`). Assemblers come first; a smelter or refinery gets a component only when no
+  assembler can make it. Among converters of the same kind, the one that makes the most of the
+  needed components wins. Components nobody can make are named in the message.
+- An assembler is a converter whose recipes consume no ore (`ItemDefinition.Type == ItemTypes.Ore`).
+  In game 4.1.1.97 smelters, refineries, assemblers and fabricators all share the same component,
+  definition type and recipe category, so recipe inputs are what tells them apart. Smelters make
+  the basic components (steel plate, steel tube, motor, wire, construction component...) from ore,
+  and no assembler can make those, so they still go to a smelter.
+- Aiming at or selecting a block, or limiting the search to the player's grid, is not done yet.
 - Single player only: it needs the in-process server session.
 - Block cost is read from `CubeBlockDefinition.Items` (behind `IBlockCatalog`). That property is
   public and Keen's API cookbook calls it the fully computed recipe, but nobody has checked it in
@@ -61,7 +69,7 @@ metadata). The in-game path has not been run. Anything else can feed the service
 
 - `Abstractions.cs`, `FabricationService.cs`: game-free. Logic lives in `Se2AutoFabrication.Core`.
 - `GameBlueprints.cs`: finds the blueprint service, loads the latest blueprint, counts its blocks.
-- `GameAdapter.cs`: the game calls (sessions, block costs, recipes, enqueue, assembler choice).
+- `GameAdapter.cs`: the game calls (sessions, block costs, item types and names, recipes, enqueue, converter list).
 - `Hotkey.cs`: watches Ctrl+F9 through the game's public `InputDeviceManager.OnBeforeProcessInput`
   event (the game's own UI subscribes to it the same way) and queues the work on the engine thread.
 - `Plugin.cs`: `IPlugin` entry point; subscribes the hotkey once the engine exists.
