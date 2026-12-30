@@ -13,17 +13,15 @@ TO FILL IN: what it does, in the words of the person who has the problem. Not th
 
 ## Status
 
-Nothing works yet: the repo holds only these docs (measured at commit 0e588d9: no source, no tests,
-no CI, no open issues). The real status is the open issues:
+Early: only a game-independent library (component aggregation) with tests exists; there is no plugin yet. The real status is the open issues:
 
 - Open work: `gh issue list --state open`
 
 ## Install and run
 
-Nothing to install or run yet: there is no code. This section is filled in when the first
-iteration exists and its commands have been run.
+`dotnet test` from the repo root (.NET 10 SDK). There is no plugin to install yet.
 
 ## Quality gates
 
-None exist yet (no lint, tests or CI configured). They will be listed here once they exist and
-have been seen going red.
+`dotnet format --verify-no-changes`, `dotnet build -warnaserror`, `dotnet test --no-build` (needs the
+.NET 10 SDK). Same three run in CI.

@@ -64,7 +64,9 @@ main checkout.
 
 ## Quality gates
 
-**None yet** (measured at 0e588d9: no lint, tests or CI configured). Add each gate here when it
-exists and has been seen going red. **The gate is the exit
+`dotnet format --verify-no-changes`, `dotnet build -warnaserror` and `dotnet test --no-build`,
+run from the repo root with .NET 10 and in CI (`.github/workflows/ci.yml`). The exit code is the verdict.
+Format was seen red (mis-spaced namespace, exit 2); build/test were seen red when tests referenced a
+class that did not exist yet (build error, exit 1). **The gate is the exit
 code, not the score**, and a pipe after a gate erases its verdict. A gate that has never been seen
 going red proves nothing.
