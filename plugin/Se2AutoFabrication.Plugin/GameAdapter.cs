@@ -202,8 +202,8 @@ internal sealed class GameItemCatalog : IItemCatalog
 
     private static ItemDefinition? Find(string itemId) =>
         Guid.TryParse(itemId, out var guid)
-        && Singleton<DefinitionManager>.Instance.TryGetDefinition<ItemDefinition>(guid, out var item)
-            ? item
+        && Singleton<DefinitionManager>.Instance.TryGetDefinition<Definition>(guid, out var definition)
+            ? definition as ItemDefinition // see FindBlock: a typed lookup throws on a type mismatch
             : null;
 }
 
