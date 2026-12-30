@@ -128,6 +128,19 @@ internal static class Hotkey
         }
     }
 
+    /// <summary>Tells the player a step failed, so a failure is never silent; the full trace is in the log.</summary>
+    private static void ShowError(INotifier notifier, string what, Exception e)
+    {
+        try
+        {
+            notifier.Info($"Could not {what}: {e.GetType().Name}: {e.Message} (details in the game log).");
+        }
+        catch (Exception shown)
+        {
+            Log.Default.WriteLine(LogSeverity.Error, $"[{Plugin.Name}] could not show the error: {shown}");
+        }
+    }
+
     /// <summary>Step 1: says what was memorized and how many components it needs (its full cost, before any stock).</summary>
     private static async Task MemorizeAsync(Session client, Session server, MemorizedTarget<BuildTarget> target, INotifier notifier)
     {
@@ -150,6 +163,7 @@ internal static class Hotkey
         catch (Exception e)
         {
             Log.Default.WriteLine(LogSeverity.Error, $"[{Plugin.Name}] memorize failed: {e}");
+            ShowError(notifier, "memorize", e);
         }
         finally
         {
@@ -172,6 +186,7 @@ internal static class Hotkey
         catch (Exception e)
         {
             Log.Default.WriteLine(LogSeverity.Error, $"[{Plugin.Name}] fabricate failed: {e}");
+            ShowError(notifier, "fabricate", e);
         }
         finally
         {
