@@ -13,17 +13,15 @@ TO FILL IN: what it does, in the words of the person who has the problem. Not th
 
 ## Status
 
-TO FILL IN, and the honest answer at the start is usually *"nothing works yet"*. One line, and a
-link to the open issues, which are the real status:
+Early: only a game-independent library (component aggregation) with tests exists; there is no plugin yet. The real status is the open issues:
 
 - Open work: `gh issue list --state open`
 
 ## Install and run
 
-TO FILL IN with commands that have actually been run on this machine, copy-paste exact. A command
-that was never run is not documentation.
+`dotnet test` from the repo root (.NET 10 SDK). There is no plugin to install yet.
 
 ## Quality gates
 
-TO FILL IN once the gates exist and have been seen going red. Until then, say they do not exist —
-claiming a gate that has never failed is the defect this house measures most often.
+`dotnet format --verify-no-changes`, `dotnet build -warnaserror`, `dotnet test --no-build` (needs the
+.NET 10 SDK). Same three run in CI.
